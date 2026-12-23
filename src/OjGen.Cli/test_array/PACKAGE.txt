@@ -1,0 +1,14 @@
+Input generator: array
+OjGen version: 3.3.3
+Runtime: .NET 10.0.15
+OS: Microsoft Windows 10.0.26200
+Test seed: 123
+Reference solution SHA-256: fad5137069f62b31f324880fa1e7f98da852422afa35095b36abaf42e3dd9a48
+Validator SHA-256: not recorded
+Checker SHA-256: not recorded
+Checker argv template: {input} {output} {answer}
+Checker timeout: use application timeout ms
+Contract suite SHA-256: not recorded
+Independent solution SHA-256: not recorded
+Tests: 5 input
+Package checksum manifest: PACKAGE_SHA256SUMS.txt (15 files, excludes itself)

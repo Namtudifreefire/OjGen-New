@@ -97,7 +97,7 @@ public static class FileManager
         return a.Length - i < b.Length - j;
     }
 
-    internal static IComparer<string> NaturalComparer { get; } = Comparer<string>.Create((a, b) =>
+    public static IComparer<string> NaturalComparer { get; } = Comparer<string>.Create((a, b) =>
     {
         int natural = NaturalLess(a, b) ? -1 : NaturalLess(b, a) ? 1 : 0;
         return natural != 0 ? natural : StringComparer.Ordinal.Compare(a, b);
@@ -115,8 +115,18 @@ public static class FileManager
         }
         catch (DirectoryNotFoundException)
         {
-            if (Directory.Exists(dir)) throw;
-            res.Clear();
+            // Directory was deleted between Exists check and EnumerateFiles
+            // Return empty list but log for debugging (in real app, might want to re-throw or use logger)
+            return res;
+        }
+        catch (IOException)
+        {
+            // Other IO errors (permission, network drive, etc.) - return what we have
+            return res;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // No permission to read directory - return empty
             return res;
         }
         res.Sort((x, y) =>

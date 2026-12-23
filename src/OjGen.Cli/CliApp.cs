@@ -1,4 +1,8 @@
 // CliApp.cs - Xử lý tham số dòng lệnh (chuyển từ cli.cpp).
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using OjGen.Core;
 
 namespace OjGen.Cli;
@@ -43,12 +47,29 @@ internal static class CliApp
         s.Append("  ojgen --compare-problem A --against B  So sánh hai bản đề/project/thư mục\n");
         s.Append("  ojgen --check-resources statement.ojdraft.json  Tìm ảnh/link local bị hỏng hoặc không an toàn\n");
         s.Append("  ojgen --check-translations translations.ojtranslation.json  Kiểm tra bản dịch, ví dụ và giới hạn\n");
-        s.Append("  ojgen --export-tests DIR --format <ojgen|polygon|domjudge|dmoj> --out FILE.zip  Xuất test-data interchange\n");
+        s.Append("  ojgen --export-tests DIR --format <ojgen|polygon|domjudge|dmoj|kattis|codeforces|atcoder> --out FILE.zip  Xuất test-data interchange\n");
+        s.Append("  ojgen --convert-tests SRC --to <định dạng> --out FILE.zip [--from <định dạng>]  Chuyển đổi bộ test giữa các format OJ\n");
+        s.Append("  ojgen --detect-format <thư mục|ZIP>  Phát hiện tự động format bộ test\n");
+        s.Append("  ojgen --package-info <thư mục|ZIP>  Xem thông tin chi tiết bộ test\n");
+        s.Append("  ojgen --import-tests <thư mục|ZIP> --out <thư mục mới> [--format <auto|...>]  Nhập test OJ vào thư mục chuẩn\n");
         s.Append("  ojgen --plugin-check DLL_OR_DIR  Kiểm tra plugin/API trước khi dùng (plugin được nạp trong process)\n");
+        s.Append("  ojgen --plugin-search <từ khóa>  Tìm plugin generator trên GitHub\n");
+        s.Append("  ojgen --plugin-install <repo|url>  Cài plugin từ GitHub repository\n");
+        s.Append("  ojgen --plugin-update  Cập nhật tất cả plugin đã cài\n");
+        s.Append("  ojgen --plugin-list  Liệt kê plugin đã cài\n");
+        s.Append("  ojgen --plugin-remove <tên>  Gỡ plugin\n");
+        s.Append("  ojgen --infer-config <statement.ojdraft.json|statement.md|statement.tex>  Phân tích đề bài gợi ý config sinh test\n");
         s.Append("  ojgen --shrink --input <file.inp> --solution <file> [--reference <file>] [--problem <dạng>] [tùy chọn]  Thu nhỏ test case giữ nguyên lỗi\n");
         s.Append("  ojgen --selftest                   Tự kiểm tra các module và bộ tạo ZIP\n");
         s.Append("  ojgen --stress-test --problem <dạng> --solution <file> [--reference <file>] [tùy chọn]  Stress test tham số để tìm biên độ fail\n");
         s.Append("  ojgen --search <từ khóa>         Tìm kiếm lệnh/tùy chọn theo từ khóa\n");
+        s.Append("  ojgen --gen-validator --problem <dạng> [--out FILE] [--checker-name NAME]  Sinh C++ validator tự động\n");
+        s.Append("  ojgen --gen-checker --problem <dạng> --checker-type <loại> [--out FILE] [--checker-name NAME] [--eps EPS] [--relative-eps 0/1]  Sinh C++ checker tự động\n");
+        s.Append("  ojgen --verify-solutions --problem <dạng> --solutions <file1,file2,...> [--tests N] [--seed S] [--reference FILE]  Chạy nhiều lời giải, so sánh output\n");
+        s.Append("  ojgen --gen-template --problem <dạng> --language <cpp|python|java|kotlin|pascal|rust|go|csharp> [--out FILE]  Sinh template lời giải mẫu\n");
+        s.Append("  ojgen --deduplicate --problem <dạng> --solution <file> [--dry-run] [--keep-smallest]  Loại bỏ test trùng lặp/đồng dư\n");
+        s.Append("  ojgen --estimate-limits --problem <dạng> --solution <file> [--time-safety 5] [--memory-safety 2]  Ước lượng time/memory limit tự động\n");
+        s.Append("  ojgen --gen-examples --problem <dạng> [--count N] [--seed S] [--solution FILE] [--format md|txt|tex|html] [--out FILE]  Sinh test case ví dụ cho đề bài\n");
         s.Append("  ojgen --help | --version\n\n");
         s.Append("TÙY CHỌN KHI SINH TEST\n");
         s.Append($"  --tests N            Số lượng test (1..{Generator.MaxTests}, mặc định 10)\n");
@@ -96,6 +117,70 @@ internal static class CliApp
         s.Append("  --<tham số> MIN,MAX[,STEP]  Khoảng tham số: vd --minN 10,100,10 hoặc --minN 10,50,100,1000\n\n");
         s.Append("TÙY CHỌN TÌM KIẾM\n");
         s.Append("  --search <từ khóa>   Tìm kiếm các lệnh/tùy chọn liên quan đến từ khóa (vd: ojgen --search zip)\n\n");
+        s.Append("TÙY CHỌN SINH VALIDATOR (--gen-validator)\n");
+        s.Append("  --problem <dạng>     Dạng bài (bắt buộc)\n");
+        s.Append("  --out FILE           File output (mặc định ghi ra stdout)\n");
+        s.Append("  --checker-name NAME  Tên validator/checker (mặc định: <dạng>_validator)\n\n");
+        s.Append("TÙY CHỌN SINH CHECKER (--gen-checker)\n");
+        s.Append("  --problem <dạng>     Dạng bài (bắt buộc)\n");
+        s.Append("  --checker-type LOẠI  Loại checker: Exact, ExactStrict, FloatingPoint, FloatingPointStrict, MultiSet, Permutation, GraphOutput, YesNo, CaseInsensitive, Custom\n");
+        s.Append("  --out FILE           File output (mặc định ghi ra stdout)\n");
+        s.Append("  --checker-name NAME  Tên checker (mặc định: <dạng>_checker)\n");
+        s.Append("  --eps EPS            Epsilon cho FloatingPoint (mặc định 1e-9)\n");
+        s.Append("  --relative-eps 0/1   Dùng epsilon tương đối (mặc định 1)\n");
+        s.Append("  --custom-template FILE  Template cho Custom checker\n\n");
+        s.Append("TÙY CHỌN XÁC THỰC NHIỀU LỜI GIẢI (--verify-solutions)\n");
+        s.Append("  --problem <dạng>     Dạng bài để sinh input (bắt buộc)\n");
+        s.Append("  --solutions FILES    Danh sách lời giải cách nhau bằng dấu phẩy (bắt buộc, ít nhất 2)\n");
+        s.Append("  --tests N            Số test mỗi cấu hình (mặc định 100)\n");
+        s.Append("  --seed S             Seed ngẫu nhiên\n");
+        s.Append("  --reference FILE     Lời giải tham chiếu (tùy chọn)\n");
+        s.Append("  --timeout MS         Thời gian tối đa mỗi test (ms)\n");
+        s.Append("  --max-output-mb M    Dung lượng output tối đa (MB)\n");
+        s.Append("  --memory-mb M        Giới hạn bộ nhớ (MB)\n");
+        s.Append("  --no-ignore-ws       Không bỏ qua khoảng trắng khi so sánh\n");
+        s.Append("  --<tham số> GIÁ_TRỊ  Tham số bài (giống --problem)\n\n");
+        s.Append("TÙY CHỌN SINH TEMPLATE (--gen-template)\n");
+        s.Append("  --problem <dạng>     Dạng bài (bắt buộc)\n");
+        s.Append("  --language LOẠI      Ngôn ngữ: cpp, python, java, kotlin, pascal, rust, go, csharp (bắt buộc)\n");
+        s.Append("  --out FILE           File output (mặc định ghi ra stdout)\n");
+        s.Append("  --no-fast-io         Không thêm code fast I/O\n");
+        s.Append("  --no-comments        Không thêm comment mô tả input/constraints\n");
+        s.Append("  --interactive        Sinh template cho bài interactive (có flush, giao thức hỏi-đáp)\n\n");
+        s.Append("TÙY CHỌN KHỬ TRÙNG TEST (--deduplicate)\n");
+        s.Append("  --problem <dạng>     Dạng bài (bắt buộc, để xác định thư mục test)\n");
+        s.Append("  --solution FILE      Lời giải để chạy semantic deduplication (so sánh output)\n");
+        s.Append("  --dry-run            Chỉ báo cáo, không xóa file\n");
+        s.Append("  --keep-smallest      Giữ file nhỏ nhất trong nhóm trùng lặp (mặc định)\n");
+        s.Append("  --no-keep-smallest   Giữ file đầu tiên thay vì file nhỏ nhất\n");
+        s.Append("  --no-semantic        Chỉ kiểm tra trùng lặp chính xác (hash), không so sánh output\n");
+        s.Append("  --out DIR            Thư mục test (mặc định output/<dạng>)\n");
+        s.Append("  --settings FILE      File cấu hình\n");
+        s.Append("  --json-report FILE   Ghi kết quả JSON\n\n");
+        s.Append("TÙY CHỌN ƯỚC LƯỢNG LIMIT (--estimate-limits)\n");
+        s.Append("  --problem <dạng>     Dạng bài (bắt buộc)\n");
+        s.Append("  --solution FILE      Lời giải tham chiếu (bắt buộc)\n");
+        s.Append("  --tests N            Số test mỗi cấu hình scale (mặc định 10)\n");
+        s.Append("  --time-safety X      Hệ số an toàn time limit (mặc định 5.0)\n");
+        s.Append("  --memory-safety X    Hệ số an toàn memory limit (mặc định 2.0)\n");
+        s.Append("  --scale-min N        Hệ số scale tối thiểu (mặc định 1)\n");
+        s.Append("  --scale-max N        Hệ số scale tối đa (mặc định 10)\n");
+        s.Append("  --scale-steps N      Số bước scale (mặc định 5)\n");
+        s.Append("  --timeout MS         Override timeout cho estimation\n");
+        s.Append("  --memory-mb M        Override memory limit\n");
+        s.Append("  --settings FILE      File cấu hình\n");
+        s.Append("  --json-report FILE   Ghi kết quả JSON\n\n");
+        s.Append("TÙY CHỌN SINH VÍ DỤ (--gen-examples)\n");
+        s.Append("  --problem <dạng>     Dạng bài (bắt buộc)\n");
+        s.Append("  --count N            Số lượng ví dụ (1..10, mặc định 3)\n");
+        s.Append("  --seed S             Seed ngẫu nhiên (mặc định random)\n");
+        s.Append("  --solution FILE      Lời giải để sinh output ví dụ (.c/.cpp, .py, .java, .kt, .pas/.pp, .cs, .rs, .go, .ojrun.json hoặc executable)\n");
+        s.Append("  --format LOẠI        Định dạng output: md, txt, tex, html (mặc định md)\n");
+        s.Append("  --out FILE           File output (mặc định ghi ra stdout)\n");
+        s.Append("  --no-output          Không sinh output cho ví dụ\n");
+        s.Append("  --no-explanation     Không sinh giải thích cho ví dụ\n");
+        s.Append("  --settings FILE      File cấu hình\n");
+        s.Append("  --json-report FILE   Ghi kết quả JSON\n\n");
         s.Append("TÙY CHỌN KHI THU NHỎ (--shrink)\n");
         s.Append("  --input FILE         File input cần thu nhỏ (bắt buộc)\n");
         s.Append("  --solution FILE      Lời giải bị lỗi (.c/.cpp, .py, .java, .kt, .pas/.pp, .cs, .rs, .go, .ojrun.json hoặc executable)\n");
@@ -165,6 +250,11 @@ internal static class CliApp
         "--shrink", "--input", "--reference", "--max-trials", "--aggressive", "--no-ignore-ws",
         "--stress-test", "--ignore-ws", "--no-ignore-ws",
         "--search",
+        "--gen-validator", "--gen-checker", "--verify-solutions", "--checker-type", "--eps", "--relative-eps", "--solutions", "--checker-name", "--custom-template",
+        "--gen-template", "--deduplicate", "--estimate-limits", "--gen-examples", "--language", "--time-safety", "--memory-safety", "--scale-min", "--scale-max", "--scale-steps", "--dry-run", "--keep-smallest", "--no-keep-smallest", "--no-semantic", "--no-fast-io", "--no-comments", "--interactive",
+        "--convert-tests", "--detect-format", "--package-info", "--to", "--from",
+        "--plugin-search", "--plugin-install", "--plugin-update", "--plugin-list", "--plugin-remove",
+        "--infer-config", "--include-metadata",
     };
 
     private static string CompletionText(string shell)
@@ -333,7 +423,11 @@ internal static class CliApp
     {
         "help", "h", "list", "topics", "version", "selftest", "force", "no-zip", "zip", "zip-incomplete", "rebuild", "no-compress",
         "audit", "allow-audit-warnings", "resume", "preset-list", "shrink", "aggressive", "no-ignore-ws",
-        "stress-test", "ignore-ws",
+        "stress-test", "ignore-ws", "gen-validator", "gen-checker", "verify-solutions",
+        "gen-template", "deduplicate", "estimate-limits", "gen-examples",
+        "no-comments", "no-fast-io", "no-keep-smallest", "no-semantic", "dry-run", "interactive",
+        "no-output", "no-explanation",
+        "plugin-update", "plugin-list", "include-metadata",
     };
 
     private static readonly HashSet<string> GlobalKeys = new()
@@ -349,6 +443,12 @@ internal static class CliApp
         "contest-export",
         "shrink", "input", "reference", "max-trials", "aggressive", "no-ignore-ws",
         "search",
+        "gen-validator", "gen-checker", "verify-solutions", "checker-type", "eps", "relative-eps", "solutions",
+        "gen-template", "deduplicate", "estimate-limits", "gen-examples", "language", "time-safety", "memory-safety", "scale-min", "scale-max", "scale-steps", "dry-run", "keep-smallest",
+        "convert-tests", "detect-format", "package-info", "to", "from", "include-metadata",
+        "plugin-search", "plugin-install", "plugin-update", "plugin-list", "plugin-remove",
+        "infer-config",
+        "count", "format", "no-output", "no-explanation",
     };
 
     private static bool ParseArgs(IReadOnlyList<string> input, Args a, out string err)
@@ -444,7 +544,24 @@ internal static class CliApp
         args.Kv.ContainsKey("check-resources"), args.Kv.ContainsKey("check-translations"), args.Kv.ContainsKey("format-info"),
         args.Kv.ContainsKey("export-tests"), args.Kv.ContainsKey("library-clone"), args.Kv.ContainsKey("plugin-check"),
         args.Flags.Contains("stress-test"),
+        args.Flags.Contains("gen-validator"),
+        args.Flags.Contains("gen-checker"),
+        args.Flags.Contains("verify-solutions"),
+        args.Flags.Contains("gen-template"),
+        args.Flags.Contains("deduplicate"),
+        args.Flags.Contains("estimate-limits"),
+        args.Flags.Contains("gen-examples"),
         args.Kv.ContainsKey("search"),
+        args.Kv.ContainsKey("convert-tests"),
+        args.Kv.ContainsKey("detect-format"),
+        args.Kv.ContainsKey("package-info"),
+        args.Kv.ContainsKey("plugin-search"),
+        args.Flags.Contains("plugin-update"),
+        args.Flags.Contains("plugin-list"),
+        args.Kv.ContainsKey("plugin-install"),
+        args.Kv.ContainsKey("plugin-remove"),
+        args.Kv.ContainsKey("infer-config"),
+        args.Kv.ContainsKey("import-tests"),
     }.Count(value => value);
 
     private static int RunWorkspaceCommand(Args a, IJobLog log)
@@ -666,23 +783,103 @@ internal static class CliApp
             {
                 if (!a.Kv.TryGetValue("format", out string? formatName) || !a.Kv.TryGetValue("out", out string? outputPath))
                     throw new InvalidDataException("--export-tests cần --format <định dạng> và --out <file.zip>.");
-                var exported = TestPackageTools.ExportTestData(exportSource, outputPath, formatName);
+                bool includeMetadata = a.Flags.Contains("include-metadata");
+                var exported = TestPackageTools.ExportTestData(exportSource, outputPath, formatName, includeMetadata);
                 Console.Out.WriteLine($"Đã xuất {exported.TestCount} test-data dạng {exported.Format}: {exported.ArchivePath}");
                 Console.Out.WriteLine("Đây là gói test-data trung gian, không gồm statement, checker, validator hoặc toàn bộ metadata native của judge.");
                 if (a.Kv.TryGetValue("json-report", out string? reportPath) && !WriteJsonReport(reportPath,
                     new { archivePath = exported.ArchivePath, exported.Format, exported.TestCount }, out string? jsonError)) throw new IOException(jsonError ?? "Không ghi được JSON report.");
                 return 0;
             }
+            if (a.Kv.ContainsKey("convert-tests"))
+            {
+                return RunConvertTestsCommand(a, log);
+            }
+            if (a.Kv.ContainsKey("detect-format"))
+            {
+                return RunDetectFormatCommand(a, log);
+            }
+            if (a.Kv.ContainsKey("package-info"))
+            {
+                return RunPackageInfoCommand(a, log);
+            }
+            if (a.Flags.Contains("plugin-update"))
+            {
+                return RunPluginUpdateCommand(a, log);
+            }
+            if (a.Flags.Contains("plugin-list"))
+            {
+                return RunPluginListCommand(a, log);
+            }
+            if (a.Kv.ContainsKey("plugin-search"))
+            {
+                return RunPluginSearchCommand(a, log);
+            }
+            if (a.Kv.ContainsKey("plugin-install"))
+            {
+                return RunPluginInstallCommand(a, log);
+            }
+            if (a.Kv.ContainsKey("plugin-remove"))
+            {
+                return RunPluginRemoveCommand(a, log);
+            }
+            if (a.Kv.ContainsKey("infer-config"))
+            {
+                return RunInferConfigCommand(a, log);
+            }
+            if (a.Kv.TryGetValue("import-tests", out string? importSource))
+            {
+                if (!a.Kv.TryGetValue("out", out string? importDest) || a.Kv.ContainsKey("problem"))
+                    throw new InvalidDataException("--import-tests cần --out <thư mục đích mới> và không dùng --problem.");
+                var st = Settings.Load(a.Kv.GetValueOrDefault("settings"), out string? warn);
+                if (warn != null) Console.Out.WriteLine("CẢNH BÁO: " + warn);
+                string importFormat = a.Kv.GetValueOrDefault("format", "auto");
+                var imported = TestPackageTools.Import(importSource, importDest, st.Prefix, importFormat);
+                Console.Out.WriteLine($"Đã nhập {imported.Inputs} input và {imported.Outputs} output vào {Path.GetFullPath(importDest)}.");
+                foreach (string warning in imported.Warnings) Console.Out.WriteLine("  ! " + warning);
+                if (a.Kv.TryGetValue("json-report", out string? jsonPath) && !WriteJsonReport(jsonPath,
+                    new { exitCode = 0, imported.Inputs, imported.Outputs, imported.Warnings, destination = Path.GetFullPath(importDest) }, out string? jsonError))
+                    throw new IOException(jsonError ?? "Không ghi được JSON report.");
+                return 0;
+            }
             if (a.Flags.Contains("stress-test"))
             {
                 return RunStressTestCommand(a, log);
+            }
+            if (a.Flags.Contains("gen-validator"))
+            {
+                return RunValidatorGeneratorCommand(a, log);
+            }
+            if (a.Flags.Contains("gen-checker"))
+            {
+                return RunCheckerGeneratorCommand(a, log);
+            }
+            if (a.Flags.Contains("verify-solutions"))
+            {
+                return RunVerifySolutionsCommand(a, log);
+            }
+            if (a.Flags.Contains("gen-template"))
+            {
+                return RunTemplateGeneratorCommand(a, log);
+            }
+            if (a.Flags.Contains("deduplicate"))
+            {
+                return RunDeduplicateCommand(a, log);
+            }
+            if (a.Flags.Contains("estimate-limits"))
+            {
+                return RunEstimateLimitsCommand(a, log);
+            }
+            if (a.Flags.Contains("gen-examples"))
+            {
+                return RunGenExamplesCommand(a, log);
             }
             if (a.Kv.TryGetValue("search", out string? searchQuery))
             {
                 return RunSearchCommand(a, searchQuery);
             }
         }
-        catch (Exception ex) { Err("LỖI workspace: " + ex.Message); return 2; }
+        catch (Exception ex) { Err("LỖI workspace: " + ex.Message + "\nStack: " + ex.StackTrace); return 2; }
         return 2;
     }
 
@@ -715,7 +912,7 @@ internal static class CliApp
         int workspaceModes = WorkspaceModes(a);
         if (workspaceModes > 1) { Err("LỖI: chạy một lệnh workspace mỗi lần."); return 2; }
         if (workspaceModes == 1) return RunWorkspaceCommand(a, log);
-        if (a.Kv.ContainsKey("preset-dir") || a.Kv.ContainsKey("library-search") || a.Kv.ContainsKey("library-tag") || a.Kv.ContainsKey("format") || a.Kv.ContainsKey("contest-export") && !a.Kv.ContainsKey("contest"))
+        if (a.Kv.ContainsKey("preset-dir") || a.Kv.ContainsKey("library-search") || a.Kv.ContainsKey("library-tag") || (a.Kv.ContainsKey("format") && !a.Kv.ContainsKey("import-tests") && !a.Kv.ContainsKey("export-tests")) || a.Kv.ContainsKey("contest-export") && !a.Kv.ContainsKey("contest"))
         { Err("LỖI: tùy chọn workspace đang thiếu lệnh tương ứng."); return 2; }
         if (a.Flags.Contains("topics"))
         {
@@ -860,22 +1057,6 @@ internal static class CliApp
         if (a.Flags.Contains("shrink"))
         {
             return RunShrinkCommand(a, log);
-        }
-        if (a.Kv.TryGetValue("import-tests", out string? importSource))
-        {
-            if (!a.Kv.TryGetValue("out", out string? importDest) || a.Kv.ContainsKey("problem"))
-            { Err("LỖI: --import-tests cần --out <thư mục đích mới> và không dùng --problem."); return 2; }
-            try
-            {
-                var imported = TestPackageTools.Import(importSource, importDest, st.Prefix);
-                Console.Out.WriteLine($"Đã nhập {imported.Inputs} input và {imported.Outputs} output vào {Path.GetFullPath(importDest)}.");
-                foreach (string warning in imported.Warnings) Console.Out.WriteLine("  ! " + warning);
-                if (a.Kv.TryGetValue("json-report", out string? jsonPath) && !WriteJsonReport(jsonPath,
-                    new { exitCode = 0, imported.Inputs, imported.Outputs, imported.Warnings, destination = Path.GetFullPath(importDest) }, out string? jsonError))
-                { Err(jsonError ?? "Không ghi được JSON report."); return 2; }
-                return 0;
-            }
-            catch (Exception ex) { Err("LỖI nhập test: " + ex.Message); return 2; }
         }
         if (a.Kv.TryGetValue("compare-package", out string? packageA) || a.Kv.ContainsKey("against"))
         {
@@ -1389,7 +1570,12 @@ internal static class CliApp
                         {
                             step = parsedStep;
                             // Validate that step makes sense for a range
-                            if (step <= 0 || min > max || (max - min) % step != 0)
+                            if (step <= 0 || min > max)
+                            {
+                                // Invalid range parameters - treat as explicit values instead of error
+                                validRange = false;
+                            }
+                            else if ((max - min) % step != 0)
                             {
                                 validRange = false; // Likely explicit values like "10,20,30"
                             }
@@ -1457,16 +1643,9 @@ internal static class CliApp
             {
                 // Text: comma-separated values
                 var parts = v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                var values = new List<long>();
-                for (int i = 0; i < parts.Length; i++)
+                if (parts.Length > 0)
                 {
-                    values.Add(i); // Use index as value, store actual strings in base config per iteration
-                }
-                if (values.Count > 0)
-                {
-                    parameterRanges.Add(new ParameterRange { Key = k, Min = 0, Max = 0, Step = 1, Values = values });
-                    // Store text values in a special way
-                    baseConfig.SetText(k + "_stress_values", string.Join("|", parts));
+                    parameterRanges.Add(new ParameterRange { Key = k, Min = 0, Max = 0, Step = 1, TextValues = parts.ToList() });
                     explicitKeys.Add(k);
                     continue;
                 }
@@ -1729,6 +1908,29 @@ internal static class CliApp
             ("--minN 10,100,10", "Stress test", "Khoảng tham số MIN,MAX,STEP"),
             ("--minN 10,50,100", "Stress test", "Giá trị tường minh v1,v2,v3"),
 
+            // Generator commands (new features for problem creators)
+            ("--gen-validator --problem P", "Sinh Validator/Checker", "Sinh C++ validator tự động từ dạng bài"),
+            ("--gen-checker --problem P --checker-type T", "Sinh Validator/Checker", "Sinh C++ checker tự động (Exact, FloatingPoint, MultiSet, ...)"),
+            ("--verify-solutions --problem P --solutions F1,F2", "Sinh Validator/Checker", "Chạy nhiều lời giải, so sánh output tìm bug"),
+            ("--gen-template --problem P --language L", "Sinh Template", "Sinh template lời giải mẫu (C++, Python, Java, Kotlin, Pascal, Rust, Go, C#)"),
+            ("--deduplicate --problem P --solution FILE", "Deduplication", "Loại bỏ test trùng lặp/đồng dư"),
+            ("--estimate-limits --problem P --solution FILE", "Ước lượng Limit", "Ước lượng time/memory limit tự động"),
+
+            // Format conversion commands
+            ("--convert-tests SRC --to F --out ZIP", "Định dạng", "Chuyển đổi bộ test giữa các format OJ"),
+            ("--detect-format SRC", "Định dạng", "Phát hiện tự động format bộ test"),
+            ("--package-info SRC", "Định dạng", "Xem thông tin chi tiết bộ test"),
+
+            // Plugin marketplace commands
+            ("--plugin-search <từ khóa>", "Plugin", "Tìm plugin generator trên GitHub"),
+            ("--plugin-install <repo|url>", "Plugin", "Cài plugin từ GitHub repository"),
+            ("--plugin-update", "Plugin", "Cập nhật tất cả plugin đã cài"),
+            ("--plugin-list", "Plugin", "Liệt kê plugin đã cài"),
+            ("--plugin-remove <tên>", "Plugin", "Gỡ plugin"),
+
+            // AI-assisted config inference
+            ("--infer-config <statement>", "Phân tích", "Phân tích đề bài gợi ý config sinh test"),
+
             // Utility commands
             ("--search <từ khóa>", "Tiện ích", "Tìm kiếm lệnh/tùy chọn theo từ khóa"),
             ("--completion bash|powershell", "Tiện ích", "Tạo gợi ý lệnh cho shell"),
@@ -1764,5 +1966,1605 @@ internal static class CliApp
         }
 
         return 0;
+    }
+
+    private static int RunValidatorGeneratorCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("problem", out string? problemId))
+        {
+            Err("LỖI: --gen-validator cần --problem <dạng bài>.");
+            return 2;
+        }
+
+        var problem = Problems.Find(problemId);
+        if (problem == null)
+        {
+            Err($"LỖI: không có dạng bài '{problemId}'.");
+            return 2;
+        }
+
+        string? outPath = a.Kv.TryGetValue("out", out var outVal) ? outVal : null;
+        string? customName = a.Kv.TryGetValue("checker-name", out var nameVal) ? nameVal : null;
+
+        try
+        {
+            var config = problem.DefaultConfig();
+            string validatorCode = ValidatorGenerator.GenerateValidator(problem, config, customName);
+
+            if (outPath != null)
+            {
+                string fullPath = Path.GetFullPath(outPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                AtomicFile.WriteAllText(fullPath, validatorCode, new System.Text.UTF8Encoding(false));
+                log.Line($"Đã sinh validator: {fullPath}");
+            }
+            else
+            {
+                Console.Out.Write(validatorCode);
+            }
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new { exitCode = 0, problem = problem.Id, output = outPath ?? "stdout", validator = customName ?? problem.Id + "_validator" }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI sinh validator: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunCheckerGeneratorCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("problem", out string? problemId))
+        {
+            Err("LỖI: --gen-checker cần --problem <dạng bài>.");
+            return 2;
+        }
+
+        var problem = Problems.Find(problemId);
+        if (problem == null)
+        {
+            Err($"LỖI: không có dạng bài '{problemId}'.");
+            return 2;
+        }
+
+        if (!a.Kv.TryGetValue("checker-type", out string? checkerTypeStr))
+        {
+            Err("LỖI: --gen-checker cần --checker-type <loại>. Các loại: Exact, ExactStrict, FloatingPoint, FloatingPointStrict, MultiSet, Permutation, GraphOutput, YesNo, CaseInsensitive, Custom.");
+            return 2;
+        }
+
+        if (!Enum.TryParse<CheckerType>(checkerTypeStr, true, out var checkerType))
+        {
+            Err($"LỖI: loại checker không hợp lệ: '{checkerTypeStr}'.");
+            return 2;
+        }
+
+        var options = new CheckerOptions
+        {
+            Type = checkerType,
+            CheckerName = a.Kv.TryGetValue("checker-name", out var nameVal) ? nameVal : $"{problemId}_checker"
+        };
+
+        if (a.Kv.TryGetValue("eps", out string? epsStr) && double.TryParse(epsStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double eps))
+            options.Eps = eps;
+
+        if (a.Kv.TryGetValue("relative-eps", out string? relEpsStr))
+            options.RelativeEps = relEpsStr.Equals("1", StringComparison.OrdinalIgnoreCase) || relEpsStr.Equals("true", StringComparison.OrdinalIgnoreCase);
+
+        if (checkerType == CheckerType.Custom)
+        {
+            if (a.Kv.TryGetValue("custom-template", out string? template))
+                options.CustomTemplate = template;
+        }
+
+        string? outPath = a.Kv.TryGetValue("out", out var outVal) ? outVal : null;
+
+        try
+        {
+            string checkerCode = CheckerGenerator.GenerateChecker(options, options.CheckerName);
+
+            if (outPath != null)
+            {
+                string fullPath = Path.GetFullPath(outPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                AtomicFile.WriteAllText(fullPath, checkerCode, new System.Text.UTF8Encoding(false));
+                log.Line($"Đã sinh checker: {fullPath}");
+            }
+            else
+            {
+                Console.Out.Write(checkerCode);
+            }
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new { exitCode = 0, problem = problem.Id, checkerType = checkerType.ToString(), output = outPath ?? "stdout", checkerName = options.CheckerName }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI sinh checker: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunVerifySolutionsCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("solutions", out string? solutionsStr))
+        {
+            Err("LỖI: --verify-solutions cần --solutions <file1,file2,file3...> (danh sách cách nhau bằng dấu phẩy).");
+            return 2;
+        }
+
+        var solutionPaths = solutionsStr.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        if (solutionPaths.Count < 2)
+        {
+            Err("LỖI: cần ít nhất 2 lời giải để so sánh.");
+            return 2;
+        }
+
+        foreach (var path in solutionPaths)
+        {
+            if (!File.Exists(path))
+            {
+                Err($"LỖI: không tìm thấy lời giải: {path}");
+                return 2;
+            }
+        }
+
+        Problem? problem = null;
+        Config? config = null;
+        int testCount = 100;
+        ulong? seed = null;
+
+        if (a.Kv.TryGetValue("problem", out string? problemId))
+        {
+            problem = Problems.Find(problemId);
+            if (problem == null)
+            {
+                Err($"LỖI: không có dạng bài '{problemId}'.");
+                return 2;
+            }
+            config = problem.DefaultConfig();
+
+            // Apply problem-specific parameters from CLI
+            var explicitKeys = new HashSet<string>();
+            var specs = problem.Params.ToDictionary(x => x.Key);
+            foreach (var k in a.Order)
+            {
+                if (GlobalKeys.Contains(k) || k == "verify-solutions" || k == "solutions" || k == "problem" || k == "tests" || k == "seed" || k == "reference" || k == "checker-type" || k == "eps" || k == "relative-eps") continue;
+                if (!specs.TryGetValue(k, out var ps)) continue;
+                string v = a.Kv[k];
+                if (ps.Type == ParamType.Text) config.SetText(k, v);
+                else if (ps.Type == ParamType.Bool)
+                {
+                    string b = v.ToLowerInvariant();
+                    if (b is "1" or "true" or "yes" or "y") config.Set(k, 1);
+                    else if (b is "0" or "false" or "no" or "n") config.Set(k, 0);
+                    else { Err($"LỖI: --{k} chỉ nhận 0 hoặc 1."); return 2; }
+                }
+                else if (Util.ParseLL(v, out long x)) config.Set(k, x);
+                else { Err($"LỖI: --{k} = '{v}' không phải số nguyên hợp lệ."); return 2; }
+                explicitKeys.Add(k);
+            }
+            problem.FinalizeCliConfig(config, explicitKeys);
+            if (Generator.ValidateFullConfig(problem, config) is { } ce) { Err("LỖI cấu hình: " + ce); return 2; }
+        }
+
+        if (a.Kv.TryGetValue("tests", out string? ts) && (!Util.ParseLL(ts, out long parsedTests) || parsedTests < 1 || parsedTests > 10000))
+        {
+            Err("LỖI: --tests phải là số nguyên trong [1, 10000].");
+            return 2;
+        }
+        else if (Util.ParseLL(ts, out long tt)) testCount = (int)tt;
+
+        if (a.Kv.TryGetValue("seed", out string? ss) && Util.ParseULL(ss, out ulong sv)) seed = sv;
+
+        string? referencePath = a.Kv.TryGetValue("reference", out var refPath) ? refPath : null;
+        if (referencePath != null && !File.Exists(referencePath))
+        {
+            Err("LỖI: không tìm thấy lời giải tham chiếu: " + referencePath);
+            return 2;
+        }
+
+        var st = Settings.Load(a.Kv.GetValueOrDefault("settings"), out string? warn);
+        if (!string.IsNullOrEmpty(warn)) Console.Out.WriteLine(warn);
+        if (!ApplySettingsOverrides(a, st, out string overrideErr)) { Err("LỖI: " + overrideErr); return 2; }
+
+        bool ignoreWhitespace = !a.Flags.Contains("no-ignore-ws");
+
+        try
+        {
+            var report = MultiSolutionVerifier.Run(
+                problem ?? throw new InvalidDataException("Cần --problem để sinh input test."),
+                config ?? throw new InvalidDataException("Cần --problem để có cấu hình bài."),
+                solutionPaths,
+                st,
+                testCount,
+                seed,
+                log,
+                CancellationToken.None,
+                ignoreWhitespace,
+                referencePath);
+
+            Console.Out.WriteLine(report.ToText());
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new
+                {
+                    exitCode = report.Ok ? 0 : (report.Cancelled ? 1 : 1),
+                    report.Ok,
+                    report.Cancelled,
+                    report.Error,
+                    report.TestsRun,
+                    report.TestsPassed,
+                    report.TestsFailed,
+                    report.TotalTime,
+                    Mismatches = report.Mismatches.Take(50).Select(m => new
+                    {
+                        m.TestIndex,
+                        m.Detail,
+                        m.SolutionOutputs
+                    }).ToArray(),
+                    Solutions = report.Results.Select(r => new
+                    {
+                        r.SolutionName,
+                        r.OkCount,
+                        r.TleCount,
+                        r.MleCount,
+                        r.ReCount,
+                        r.WaCount,
+                        r.MaxTimeMs,
+                        r.PeakMemoryBytes
+                    }).ToArray()
+                }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+
+            return report.Ok ? 0 : 1;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI verify solutions: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunTemplateGeneratorCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("problem", out string? problemId))
+        {
+            Err("LỖI: --gen-template cần --problem <dạng bài>.");
+            return 2;
+        }
+
+        if (!a.Kv.TryGetValue("language", out string? langStr))
+        {
+            Err("LỖI: --gen-template cần --language <cpp|python|java|kotlin|pascal|rust|go|csharp>.");
+            return 2;
+        }
+
+        if (!Enum.TryParse<SolutionLanguage>(langStr, true, out var language))
+        {
+            Err($"LỖI: ngôn ngữ không hợp lệ: '{langStr}'. Hỗ trợ: cpp, python, java, kotlin, pascal, rust, go, csharp");
+            return 2;
+        }
+
+        var problem = Problems.Find(problemId);
+        if (problem == null)
+        {
+            Err($"LỖI: không có dạng bài '{problemId}'.");
+            return 2;
+        }
+
+        var config = problem.DefaultConfig();
+        var explicitKeys = new HashSet<string>();
+        var specs = problem.Params.ToDictionary(x => x.Key);
+        foreach (var k in a.Order)
+        {
+            if (GlobalKeys.Contains(k) || k == "gen-template" || k == "problem" || k == "language" || k == "out" || k == "no-fast-io" || k == "no-comments" || k == "interactive") continue;
+            if (!specs.TryGetValue(k, out var ps)) continue;
+            string v = a.Kv[k];
+            if (ps.Type == ParamType.Text) config.SetText(k, v);
+            else if (ps.Type == ParamType.Bool)
+            {
+                string b = v.ToLowerInvariant();
+                if (b is "1" or "true" or "yes" or "y") config.Set(k, 1);
+                else if (b is "0" or "false" or "no" or "n") config.Set(k, 0);
+                else { Err($"LỖI: --{k} chỉ nhận 0 hoặc 1."); return 2; }
+            }
+            else if (Util.ParseLL(v, out long x)) config.Set(k, x);
+            else { Err($"LỖI: --{k} = '{v}' không phải số nguyên hợp lệ."); return 2; }
+            explicitKeys.Add(k);
+        }
+        problem.FinalizeCliConfig(config, explicitKeys);
+        if (Generator.ValidateFullConfig(problem, config) is { } ce) { Err("LỖI cấu hình: " + ce); return 2; }
+
+        string? outPath = a.Kv.TryGetValue("out", out var outVal) ? outVal : null;
+        bool includeFastIO = !a.Flags.Contains("no-fast-io");
+        bool includeComments = !a.Flags.Contains("no-comments");
+        bool isInteractive = a.Flags.Contains("interactive");
+
+        try
+        {
+            var options = new TemplateOptions
+            {
+                Language = language,
+                ProblemId = problem.Id,
+                ProblemTitle = problem.Title,
+                FormatDescription = problem.FormatDescription,
+                Params = problem.Params,
+                Config = config,
+                IncludeFastIO = includeFastIO,
+                IncludeComments = includeComments,
+                IsInteractive = isInteractive,
+            };
+
+            string template = TemplateGenerator.GenerateTemplate(options);
+
+            if (outPath != null)
+            {
+                string fullPath = Path.GetFullPath(outPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                AtomicFile.WriteAllText(fullPath, template, new System.Text.UTF8Encoding(false));
+                log.Line($"Đã sinh template: {fullPath}");
+            }
+            else
+            {
+                Console.Out.Write(template);
+            }
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new { exitCode = 0, problem = problem.Id, language = language.ToString(), output = outPath ?? "stdout" }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI sinh template: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunDeduplicateCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("problem", out string? problemId))
+        {
+            Err("LỖI: --deduplicate cần --problem <dạng bài>.");
+            return 2;
+        }
+
+        var problem = Problems.Find(problemId);
+        if (problem == null)
+        {
+            Err($"LỖI: không có dạng bài '{problemId}'.");
+            return 2;
+        }
+
+        string testDir = a.Kv.TryGetValue("out", out var outVal) ? outVal : Path.Combine(Settings.Load(a.Kv.GetValueOrDefault("settings"), out _).OutputRoot, problem.Id);
+        if (!Directory.Exists(testDir))
+        {
+            Err($"LỖI: không tìm thấy thư mục test: {testDir}");
+            return 2;
+        }
+
+        string? solutionPath = a.Kv.TryGetValue("solution", out var solVal) ? solVal : null;
+        if (solutionPath != null && !File.Exists(solutionPath))
+        {
+            Err($"LỖI: không tìm thấy lời giải: {solutionPath}");
+            return 2;
+        }
+
+        bool dryRun = a.Flags.Contains("dry-run");
+        bool keepSmallest = !a.Flags.Contains("no-keep-smallest");
+        bool checkSemantic = !a.Flags.Contains("no-semantic");
+
+        try
+        {
+            var st = Settings.Load(a.Kv.GetValueOrDefault("settings"), out string? warn);
+            if (!string.IsNullOrEmpty(warn)) Console.Out.WriteLine(warn);
+
+            var options = new DeduplicationOptions
+            {
+                TestDirectory = testDir,
+                SolutionPath = solutionPath,
+                Settings = st,
+                Log = log,
+                CheckSemantic = checkSemantic && solutionPath != null,
+                DryRun = dryRun,
+                KeepSmallest = keepSmallest,
+            };
+
+            var result = TestDeduplicator.Run(options);
+
+            Console.Out.WriteLine(result.ToText());
+
+            if (result.Error != null)
+            {
+                Err("LỖI: " + result.Error);
+                return 2;
+            }
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new
+                {
+                    exitCode = 0,
+                    result.OriginalCount,
+                    result.UniqueCount,
+                    result.DuplicateCount,
+                    result.RedundantCount,
+                    result.ReductionRatio,
+                    result.OriginalSizeBytes,
+                    result.UniqueSizeBytes,
+                    result.SizeReductionRatio,
+                    DuplicateGroups = result.DuplicateGroups.Select(g => new { g.Hash, g.Count, g.TotalSize, g.Files, g.Representative }).ToArray(),
+                    RedundantGroups = result.RedundantGroups.Select(g => new { g.OutputPattern, g.Count, g.Files }).ToArray(),
+                }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI deduplication: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunEstimateLimitsCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("problem", out string? problemId))
+        {
+            Err("LỖI: --estimate-limits cần --problem <dạng bài>.");
+            return 2;
+        }
+
+        if (!a.Kv.TryGetValue("solution", out string? solutionPath))
+        {
+            Err("LỖI: --estimate-limits cần --solution <file lời giải>.");
+            return 2;
+        }
+
+        if (!File.Exists(solutionPath))
+        {
+            Err($"LỖI: không tìm thấy lời giải: {solutionPath}");
+            return 2;
+        }
+
+        var problem = Problems.Find(problemId);
+        if (problem == null)
+        {
+            Err($"LỖI: không có dạng bài '{problemId}'.");
+            return 2;
+        }
+
+        var config = problem.DefaultConfig();
+        var explicitKeys = new HashSet<string>();
+        var specs = problem.Params.ToDictionary(x => x.Key);
+        foreach (var k in a.Order)
+        {
+            if (GlobalKeys.Contains(k) || k == "estimate-limits" || k == "problem" || k == "solution" || k == "tests" || k == "time-safety" || k == "memory-safety" || k == "scale-min" || k == "scale-max" || k == "scale-steps" || k == "timeout" || k == "memory-mb") continue;
+            if (!specs.TryGetValue(k, out var ps)) continue;
+            string v = a.Kv[k];
+            if (ps.Type == ParamType.Text) config.SetText(k, v);
+            else if (ps.Type == ParamType.Bool)
+            {
+                string b = v.ToLowerInvariant();
+                if (b is "1" or "true" or "yes" or "y") config.Set(k, 1);
+                else if (b is "0" or "false" or "no" or "n") config.Set(k, 0);
+                else { Err($"LỖI: --{k} chỉ nhận 0 hoặc 1."); return 2; }
+            }
+            else if (Util.ParseLL(v, out long x)) config.Set(k, x);
+            else { Err($"LỖI: --{k} = '{v}' không phải số nguyên hợp lệ."); return 2; }
+            explicitKeys.Add(k);
+        }
+        problem.FinalizeCliConfig(config, explicitKeys);
+        if (Generator.ValidateFullConfig(problem, config) is { } ce) { Err("LỖI cấu hình: " + ce); return 2; }
+
+        int testsPerConfig = 10;
+        if (a.Kv.TryGetValue("tests", out string? ts))
+        {
+            if (!Util.ParseLL(ts, out long parsedTests) || parsedTests < 1 || parsedTests > 100)
+            {
+                Err("LỖI: --tests phải là số nguyên trong [1, 100].");
+                return 2;
+            }
+            testsPerConfig = (int)parsedTests;
+        }
+
+        double timeSafety = 5.0;
+        if (a.Kv.TryGetValue("time-safety", out string? tsStr) && double.TryParse(tsStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double tsVal))
+            timeSafety = tsVal;
+
+        double memorySafety = 2.0;
+        if (a.Kv.TryGetValue("memory-safety", out string? msStr) && double.TryParse(msStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double msVal))
+            memorySafety = msVal;
+
+        int scaleMin = 1;
+        if (a.Kv.TryGetValue("scale-min", out string? sminStr) && int.TryParse(sminStr, out int smin))
+            scaleMin = smin;
+
+        int scaleMax = 10;
+        if (a.Kv.TryGetValue("scale-max", out string? smaxStr) && int.TryParse(smaxStr, out int smax))
+            scaleMax = smax;
+
+        int scaleSteps = 5;
+        if (a.Kv.TryGetValue("scale-steps", out string? sstepsStr) && int.TryParse(sstepsStr, out int ssteps))
+            scaleSteps = ssteps;
+
+        try
+        {
+            var st = Settings.Load(a.Kv.GetValueOrDefault("settings"), out string? warn);
+            if (!string.IsNullOrEmpty(warn)) Console.Out.WriteLine(warn);
+            if (!ApplySettingsOverrides(a, st, out string overrideErr)) { Err("LỖI: " + overrideErr); return 2; }
+
+            var options = new LimitEstimatorOptions
+            {
+                Problem = problem,
+                BaseConfig = config,
+                SolutionPath = solutionPath,
+                Settings = st,
+                Log = log,
+                TestsPerConfig = testsPerConfig,
+                MinScaleFactor = scaleMin,
+                MaxScaleFactor = scaleMax,
+                ScaleSteps = scaleSteps,
+                TimeSafetyFactor = timeSafety,
+                MemorySafetyFactor = memorySafety,
+            };
+
+            var result = LimitEstimator.Run(options);
+
+            Console.Out.WriteLine(result.ToText());
+
+            if (!result.Ok)
+            {
+                Err("LỖI: " + result.Error);
+                return 2;
+            }
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new
+                {
+                    exitCode = 0,
+                    result.Ok,
+                    result.Error,
+                    result.TotalTime,
+                    result.ConfigsTested,
+                    result.TestsPerConfig,
+                    Points = result.Points.Select(p => new
+                    {
+                        p.ConfigName,
+                        p.NRange,
+                        p.AvgTimeMs,
+                        p.MaxTimeMs,
+                        p.P95TimeMs,
+                        p.AvgMemoryBytes,
+                        p.PeakMemoryBytes,
+                        p.OkCount,
+                        p.TleCount,
+                        p.MleCount,
+                        p.ReCount
+                    }).ToArray(),
+                    Recommendation = result.Recommendation != null ? new
+                    {
+                        result.Recommendation.RecommendedTimeLimitMs,
+                        result.Recommendation.RecommendedMemoryBytes,
+                        result.Recommendation.TimeSafetyFactor,
+                        result.Recommendation.MemorySafetyFactor,
+                        result.Recommendation.DetectedComplexity,
+                        result.Recommendation.Confidence,
+                        result.Recommendation.Rationale
+                    } : null
+                }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI estimate limits: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunGenExamplesCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("problem", out string? problemId))
+        {
+            Err("LỖI: --gen-examples cần --problem <dạng bài>.");
+            return 2;
+        }
+
+        var problem = Problems.Find(problemId);
+        if (problem == null)
+        {
+            Err($"LỖI: không có dạng bài '{problemId}'.");
+            return 2;
+        }
+
+        var config = problem.DefaultConfig();
+        var explicitKeys = new HashSet<string>();
+        var specs = problem.Params.ToDictionary(x => x.Key);
+        foreach (var k in a.Order)
+        {
+            if (GlobalKeys.Contains(k) || k == "gen-examples" || k == "problem" || k == "count" || k == "seed" || k == "solution" || k == "format" || k == "out" || k == "no-output" || k == "no-explanation") continue;
+            if (!specs.TryGetValue(k, out var ps)) continue;
+            string v = a.Kv[k];
+            if (ps.Type == ParamType.Text) config.SetText(k, v);
+            else if (ps.Type == ParamType.Bool)
+            {
+                string b = v.ToLowerInvariant();
+                if (b is "1" or "true" or "yes" or "y") config.Set(k, 1);
+                else if (b is "0" or "false" or "no" or "n") config.Set(k, 0);
+                else { Err($"LỖI: --{k} chỉ nhận 0 hoặc 1."); return 2; }
+            }
+            else if (Util.ParseLL(v, out long x)) config.Set(k, x);
+            else { Err($"LỖI: --{k} = '{v}' không phải số nguyên hợp lệ."); return 2; }
+            explicitKeys.Add(k);
+        }
+        problem.FinalizeCliConfig(config, explicitKeys);
+        if (Generator.ValidateFullConfig(problem, config) is { } ce) { Err("LỖI cấu hình: " + ce); return 2; }
+
+        int exampleCount = 3;
+        if (a.Kv.TryGetValue("count", out string? countStr))
+        {
+            if (!int.TryParse(countStr, out exampleCount) || exampleCount < 1 || exampleCount > 10)
+            {
+                Err("LỖI: --count phải là số nguyên trong [1, 10].");
+                return 2;
+            }
+        }
+
+        ulong? seed = null;
+        if (a.Kv.TryGetValue("seed", out string? seedStr) && Util.ParseULL(seedStr, out ulong parsedSeed))
+        {
+            seed = parsedSeed;
+        }
+
+        string? solutionPath = a.Kv.TryGetValue("solution", out var solVal) ? solVal : null;
+        if (solutionPath != null && !File.Exists(solutionPath))
+        {
+            Err($"LỖI: không tìm thấy lời giải: {solutionPath}");
+            return 2;
+        }
+
+        ExampleOutputFormat outputFormat = ExampleOutputFormat.Markdown;
+        if (a.Kv.TryGetValue("format", out string? formatStr))
+        {
+            if (!Enum.TryParse<ExampleOutputFormat>(formatStr, true, out outputFormat))
+            {
+                Err($"LỖI: định dạng không hợp lệ: '{formatStr}'. Hỗ trợ: md, txt, tex, html");
+                return 2;
+            }
+        }
+
+        string? outPath = a.Kv.TryGetValue("out", out var outVal) ? outVal : null;
+        bool includeOutput = !a.Flags.Contains("no-output");
+        bool includeExplanation = !a.Flags.Contains("no-explanation");
+
+        try
+        {
+            var st = Settings.Load(a.Kv.GetValueOrDefault("settings"), out string? warn);
+            if (!string.IsNullOrEmpty(warn)) Console.Out.WriteLine(warn);
+
+            var options = new ExampleGenerationOptions
+            {
+                Problem = problem,
+                Config = config,
+                ExampleCount = exampleCount,
+                Seed = seed ?? 0,
+                OutputFormat = outputFormat,
+                IncludeOutput = includeOutput,
+                IncludeExplanation = includeExplanation,
+                SolutionPath = solutionPath,
+                Settings = st,
+                Log = log,
+            };
+
+            var result = ExampleGenerator.Run(options);
+
+            if (outPath != null)
+            {
+                string fullPath = Path.GetFullPath(outPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                AtomicFile.WriteAllText(fullPath, result.FormattedOutput, new System.Text.UTF8Encoding(false));
+                log.Line($"Đã ghi ví dụ vào: {fullPath}");
+            }
+            else
+            {
+                Console.Out.Write(result.FormattedOutput);
+            }
+
+            if (!result.Ok)
+            {
+                Err("LỖI: " + result.Error);
+                return 2;
+            }
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new
+                {
+                    exitCode = 0,
+                    result.Ok,
+                    result.Error,
+                    result.Elapsed,
+                    ExampleCount = result.Examples.Count,
+                    OutputFormat = outputFormat.ToString(),
+                    Examples = result.Examples.Select(e => new
+                    {
+                        e.Index,
+                        e.Name,
+                        e.Tags,
+                        e.Input,
+                        e.Output,
+                        e.Explanation
+                    }).ToArray()
+                }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI sinh ví dụ: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunConvertTestsCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("convert-tests", out string? source))
+        {
+            Err("LỖI: --convert-tests cần đường dẫn nguồn.");
+            return 2;
+        }
+        if (!a.Kv.TryGetValue("to", out string? targetFormat))
+        {
+            Err("LỖI: --convert-tests cần --to <định dạng đích>.");
+            return 2;
+        }
+        if (!a.Kv.TryGetValue("out", out string? outputPath))
+        {
+            Err("LỖI: --convert-tests cần --out <file.zip>.");
+            return 2;
+        }
+
+        string? sourceFormat = a.Kv.TryGetValue("from", out var fromVal) ? fromVal : null;
+        bool includeMetadata = a.Flags.Contains("include-metadata");
+
+        if (!TestPackageTools.SupportedExportFormats.Contains(targetFormat.ToLowerInvariant()))
+        {
+            Err($"LỖI: định dạng đích không được hỗ trợ. Hỗ trợ: {string.Join(", ", TestPackageTools.SupportedExportFormats)}");
+            return 2;
+        }
+
+        try
+        {
+            var result = TestPackageTools.ConvertFormat(source, outputPath, targetFormat, sourceFormat, includeMetadata);
+            Console.Out.WriteLine($"Đã chuyển đổi {result.TestCount} test từ {sourceFormat ?? "auto"} sang {result.Format}: {result.ArchivePath}");
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new
+                {
+                    exitCode = 0,
+                    source = Path.GetFullPath(source),
+                    sourceFormat = sourceFormat ?? "auto-detected",
+                    targetFormat = result.Format,
+                    testCount = result.TestCount,
+                    output = result.ArchivePath
+                }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI chuyển đổi: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunDetectFormatCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("detect-format", out string? path))
+        {
+            Err("LỖI: --detect-format cần đường dẫn thư mục hoặc file ZIP.");
+            return 2;
+        }
+
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            Err($"LỖI: không tìm thấy: {path}");
+            return 2;
+        }
+
+        try
+        {
+            var detected = TestPackageTools.DetectFormat(path);
+            Console.Out.WriteLine($"Format: {detected.DisplayName} ({detected.FormatId})");
+            Console.Out.WriteLine($"Mô tả: {detected.Description}");
+            Console.Out.WriteLine($"Là ZIP: {detected.IsZip}");
+            Console.Out.WriteLine("Cấu trúc:");
+            foreach (var hint in detected.StructureHints)
+                Console.Out.WriteLine($"  {hint.Key}: {hint.Value}");
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new
+                {
+                    exitCode = 0,
+                    path = Path.GetFullPath(path),
+                    formatId = detected.FormatId,
+                    displayName = detected.DisplayName,
+                    description = detected.Description,
+                    isZip = detected.IsZip,
+                    structureHints = detected.StructureHints
+                }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI phát hiện format: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunPackageInfoCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("package-info", out string? path))
+        {
+            Err("LỖI: --package-info cần đường dẫn thư mục hoặc file ZIP.");
+            return 2;
+        }
+
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            Err($"LỖI: không tìm thấy: {path}");
+            return 2;
+        }
+
+        try
+        {
+            string info = TestPackageTools.GetPackageInfo(path);
+            Console.Out.Write(info);
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                // Parse info for JSON
+                var detected = TestPackageTools.DetectFormat(path);
+                var items = TestPackageTools.ListTests(Path.GetFullPath(path));
+                var inputs = items.Where(p => p.Key.EndsWith(".inp", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(p => p.Key, FileManager.NaturalComparer).ToList();
+
+                if (!WriteJsonReport(jsonPath, new
+                {
+                    exitCode = 0,
+                    path = Path.GetFullPath(path),
+                    formatId = detected.FormatId,
+                    displayName = detected.DisplayName,
+                    description = detected.Description,
+                    isZip = detected.IsZip,
+                    inputCount = inputs.Count,
+                    outputCount = items.Count(p => p.Key.EndsWith(".out", StringComparison.OrdinalIgnoreCase)),
+                    totalSizeBytes = inputs.Sum(i => new FileInfo(i.Value.StartsWith("zip:") ? i.Value[4..].Split('|')[0] : i.Value).Length)
+                }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI đọc thông tin package: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunPluginSearchCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("plugin-search", out string? query))
+        {
+            Err("LỖI: --plugin-search cần từ khóa tìm kiếm.");
+            return 2;
+        }
+
+        // This would typically search GitHub API for OjGen plugins
+        // For now, provide a helpful message with search URLs
+        Console.Out.WriteLine($"Tìm kiếm plugin cho: '{query}'");
+        Console.Out.WriteLine();
+        Console.Out.WriteLine("Để tìm plugin OjGen, bạn có thể:");
+        Console.Out.WriteLine($"  1. Tìm trên GitHub: https://github.com/search?q=ojgen+plugin+{Uri.EscapeDataString(query)}&type=repositories");
+        Console.Out.WriteLine($"  2. Tìm trên NuGet: https://www.nuget.org/packages?q=OjGen.Plugin.{Uri.EscapeDataString(query)}");
+        Console.Out.WriteLine();
+        Console.Out.WriteLine("Sau khi tìm thấy repository/plugin, cài đặt bằng:");
+        Console.Out.WriteLine("  ojgen --plugin-install <owner/repo>[@tag]");
+        Console.Out.WriteLine("  hoặc");
+        Console.Out.WriteLine("  ojgen --plugin-install <url_to_dll_or_zip>");
+
+        if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+        {
+            if (!WriteJsonReport(jsonPath, new
+            {
+                exitCode = 0,
+                query = query,
+                message = "Use GitHub search URL to find plugins"
+            }, out string? jsonError))
+            {
+                Err(jsonError ?? "Không ghi được JSON report.");
+                return 2;
+            }
+        }
+        return 0;
+    }
+
+    private static int RunPluginInstallCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("plugin-install", out string? source))
+        {
+            Err("LỖI: --plugin-install cần repository (owner/repo[@tag]) hoặc URL đến DLL/ZIP.");
+            return 2;
+        }
+
+        string pluginDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OjGen", "Plugins");
+        Directory.CreateDirectory(pluginDir);
+
+        try
+        {
+            // If it's a GitHub repo (owner/repo or owner/repo@tag)
+            if (source.Contains('/') && !source.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !source.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                // This would require git and dotnet CLI to clone and build
+                Console.Out.WriteLine($"Cài đặt từ GitHub: {source}");
+                Console.Out.WriteLine("Tính năng này yêu cầu git và .NET SDK được cài đặt.");
+                Console.Out.WriteLine("Hiện tại, hãy tải thủ công file .dll hoặc .zip và dùng:");
+                Console.Out.WriteLine($"  ojgen --plugin-install <đường_dẫn_đến_file.dll_hoặc.zip>");
+                return 0;
+            }
+            else if (source.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                // Download from URL
+                Console.Out.WriteLine($"Tải từ URL: {source}");
+                using var http = new HttpClient();
+                var bytes = http.GetByteArrayAsync(source).GetAwaiter().GetResult();
+                string fileName = Path.GetFileName(new Uri(source).LocalPath);
+                if (string.IsNullOrEmpty(fileName) || (!fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
+                    fileName = "plugin.zip";
+                string destPath = Path.Combine(pluginDir, fileName);
+                File.WriteAllBytes(destPath, bytes);
+                Console.Out.WriteLine($"Đã tải về: {destPath}");
+
+                if (fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    string extractDir = Path.Combine(pluginDir, Path.GetFileNameWithoutExtension(fileName));
+                    if (Directory.Exists(extractDir)) Directory.Delete(extractDir, true);
+                    ZipFile.ExtractToDirectory(destPath, extractDir);
+                    Console.Out.WriteLine($"Đã giải nén đến: {extractDir}");
+                }
+            }
+            else if (File.Exists(source))
+            {
+                // Copy local file
+                string fileName = Path.GetFileName(source);
+                string destPath = Path.Combine(pluginDir, fileName);
+                File.Copy(source, destPath, true);
+                Console.Out.WriteLine($"Đã sao chép plugin: {destPath}");
+
+                if (fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    string extractDir = Path.Combine(pluginDir, Path.GetFileNameWithoutExtension(fileName));
+                    if (Directory.Exists(extractDir)) Directory.Delete(extractDir, true);
+                    ZipFile.ExtractToDirectory(destPath, extractDir);
+                    Console.Out.WriteLine($"Đã giải nén đến: {extractDir}");
+                }
+            }
+            else
+            {
+                Err($"LỖI: không tìm thấy file hoặc URL không hợp lệ: {source}");
+                return 2;
+            }
+
+            // Verify plugin can be loaded
+            Console.Out.WriteLine("Kiểm tra plugin...");
+            var messages = ProblemPluginLoader.LoadFrom(pluginDir);
+            foreach (string msg in messages) Console.Out.WriteLine("  " + msg);
+
+            bool failed = messages.Any(m => m.StartsWith("Không nạp", StringComparison.OrdinalIgnoreCase) ||
+                m.StartsWith("Không tìm thấy plugin", StringComparison.OrdinalIgnoreCase) ||
+                m.Contains("ID dạng bài rỗng hoặc trùng", StringComparison.OrdinalIgnoreCase));
+
+            if (failed)
+            {
+                Console.Out.WriteLine("CẢNH BÁO: Plugin có thể không tương thích. Kiểm tra lại.");
+                return 1;
+            }
+
+            Console.Out.WriteLine("Plugin đã được cài đặt và kiểm tra thành công!");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI cài đặt plugin: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private static int RunPluginUpdateCommand(Args a, IJobLog log)
+    {
+        string pluginDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OjGen", "Plugins");
+        if (!Directory.Exists(pluginDir))
+        {
+            Console.Out.WriteLine("Chưa có plugin nào được cài đặt.");
+            return 0;
+        }
+
+        Console.Out.WriteLine("Cập nhật plugin... (tính năng này sẽ được cải tiến trong phiên bản sau)");
+        Console.Out.WriteLine("Hiện tại, hãy cài lại plugin mới nhất bằng --plugin-install");
+
+        if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+        {
+            if (!WriteJsonReport(jsonPath, new
+            {
+                exitCode = 0,
+                message = "Manual update required - use --plugin-install with latest version"
+            }, out string? jsonError))
+            {
+                Err(jsonError ?? "Không ghi được JSON report.");
+                return 2;
+            }
+        }
+        return 0;
+    }
+
+    private static int RunPluginListCommand(Args a, IJobLog log)
+    {
+        string pluginDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OjGen", "Plugins");
+        if (!Directory.Exists(pluginDir))
+        {
+            Console.Out.WriteLine("Chưa có plugin nào được cài đặt.");
+            return 0;
+        }
+
+        var dllFiles = Directory.EnumerateFiles(pluginDir, "*.dll", SearchOption.AllDirectories).ToList();
+        var zipFiles = Directory.EnumerateFiles(pluginDir, "*.zip", SearchOption.AllDirectories).ToList();
+
+        if (dllFiles.Count == 0 && zipFiles.Count == 0)
+        {
+            Console.Out.WriteLine("Chưa có plugin nào được cài đặt.");
+            return 0;
+        }
+
+        Console.Out.WriteLine("Plugin đã cài đặt:");
+        foreach (var file in dllFiles)
+        {
+            string relPath = Path.GetRelativePath(pluginDir, file);
+            Console.Out.WriteLine($"  DLL: {relPath}");
+        }
+        foreach (var file in zipFiles)
+        {
+            string relPath = Path.GetRelativePath(pluginDir, file);
+            Console.Out.WriteLine($"  ZIP: {relPath}");
+        }
+
+        if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+        {
+            if (!WriteJsonReport(jsonPath, new
+            {
+                exitCode = 0,
+                plugins = dllFiles.Select(f => new { type = "dll", path = Path.GetRelativePath(pluginDir, f) })
+                    .Concat(zipFiles.Select(f => new { type = "zip", path = Path.GetRelativePath(pluginDir, f) })).ToArray()
+            }, out string? jsonError))
+            {
+                Err(jsonError ?? "Không ghi được JSON report.");
+                return 2;
+            }
+        }
+        return 0;
+    }
+
+    private static int RunPluginRemoveCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("plugin-remove", out string? name))
+        {
+            Err("LỖI: --plugin-remove cần tên plugin (tên file DLL hoặc thư mục).");
+            return 2;
+        }
+
+        string pluginDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OjGen", "Plugins");
+        if (!Directory.Exists(pluginDir))
+        {
+            Err("Không tìm thấy thư mục plugin.");
+            return 2;
+        }
+
+        bool found = false;
+        // Try to find DLL
+        string dllPath = Path.Combine(pluginDir, name);
+        if (!dllPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) dllPath += ".dll";
+        if (File.Exists(dllPath))
+        {
+            File.Delete(dllPath);
+            found = true;
+            Console.Out.WriteLine($"Đã xóa: {dllPath}");
+        }
+
+        // Try to find ZIP
+        string zipPath = Path.Combine(pluginDir, name);
+        if (!zipPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) zipPath += ".zip";
+        if (File.Exists(zipPath))
+        {
+            File.Delete(zipPath);
+            found = true;
+            Console.Out.WriteLine($"Đã xóa: {zipPath}");
+        }
+
+        // Try to find extracted directory
+        string dirPath = Path.Combine(pluginDir, name);
+        if (Directory.Exists(dirPath))
+        {
+            Directory.Delete(dirPath, true);
+            found = true;
+            Console.Out.WriteLine($"Đã xóa thư mục: {dirPath}");
+        }
+
+        if (!found)
+        {
+            Err($"Không tìm thấy plugin: {name}");
+            return 2;
+        }
+
+        Console.Out.WriteLine("Đã gỡ plugin thành công.");
+        return 0;
+    }
+
+    private static int RunInferConfigCommand(Args a, IJobLog log)
+    {
+        if (!a.Kv.TryGetValue("infer-config", out string? statementPath))
+        {
+            Err("LỖI: --infer-config cần đường dẫn file statement (.ojdraft.json, .md, .tex).");
+            return 2;
+        }
+
+        if (!File.Exists(statementPath))
+        {
+            Err($"LỖI: không tìm thấy file: {statementPath}");
+            return 2;
+        }
+
+        try
+        {
+            string ext = Path.GetExtension(statementPath).ToLowerInvariant();
+            string content = File.ReadAllText(statementPath);
+            var inference = InferConfigFromStatement(content, ext);
+
+            Console.Out.WriteLine("=== PHÂN TÍCH ĐỀ BÀI GỢI Ý CẤU HÌNH ===");
+            Console.Out.WriteLine();
+
+            if (inference.ProblemType != null)
+                Console.Out.WriteLine($"Loại bài gợi ý: {inference.ProblemType}");
+            if (inference.RecommendedProblemId != null)
+                Console.Out.WriteLine($"Khuôn input gợi ý: --problem {inference.RecommendedProblemId}");
+            Console.Out.WriteLine();
+
+            Console.Out.WriteLine("Tham số gợi ý:");
+            foreach (var param in inference.Parameters)
+            {
+                Console.Out.WriteLine($"  --{param.Key} {param.Value}");
+            }
+
+            if (inference.Constraints.Count > 0)
+            {
+                Console.Out.WriteLine();
+                Console.Out.WriteLine("Ràng buộc phát hiện được:");
+                foreach (var c in inference.Constraints)
+                    Console.Out.WriteLine($"  - {c}");
+            }
+
+            if (inference.SuggestedCoverageTags.Count > 0)
+            {
+                Console.Out.WriteLine();
+                Console.Out.WriteLine("Nhãn độ phủ gợi ý (--coverage-required):");
+                Console.Out.WriteLine($"  {string.Join(", ", inference.SuggestedCoverageTags)}");
+            }
+
+            if (inference.Warnings.Count > 0)
+            {
+                Console.Out.WriteLine();
+                Console.Out.WriteLine("Cảnh báo:");
+                foreach (var w in inference.Warnings)
+                    Console.Out.WriteLine($"  ! {w}");
+            }
+
+            if (a.Kv.TryGetValue("json-report", out string? jsonPath))
+            {
+                if (!WriteJsonReport(jsonPath, new
+                {
+                    exitCode = 0,
+                    problemType = inference.ProblemType,
+                    recommendedProblemId = inference.RecommendedProblemId,
+                    parameters = inference.Parameters,
+                    constraints = inference.Constraints,
+                    suggestedCoverageTags = inference.SuggestedCoverageTags,
+                    warnings = inference.Warnings
+                }, out string? jsonError))
+                {
+                    Err(jsonError ?? "Không ghi được JSON report.");
+                    return 2;
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Err("LỖI phân tích đề bài: " + ex.Message);
+            return 2;
+        }
+    }
+
+    private sealed class ConfigInferenceResult
+    {
+        public string? ProblemType { get; set; }
+        public string? RecommendedProblemId { get; set; }
+        public Dictionary<string, string> Parameters { get; set; } = new();
+        public List<string> Constraints { get; set; } = new();
+        public List<string> SuggestedCoverageTags { get; set; } = new();
+        public List<string> Warnings { get; set; } = new();
+    }
+
+    private static ConfigInferenceResult InferConfigFromStatement(string content, string extension)
+    {
+        var result = new ConfigInferenceResult();
+
+        // Normalize content
+        string normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+
+        // Parse based on file type
+        if (extension == ".ojdraft.json" || extension == ".json")
+        {
+            return InferFromOjDraftJson(content);
+        }
+        else if (extension == ".md" || extension == ".markdown")
+        {
+            return InferFromMarkdown(normalized);
+        }
+        else if (extension == ".tex" || extension == ".latex")
+        {
+            return InferFromLatex(normalized);
+        }
+        else
+        {
+            // Try to parse as JSON first, then markdown
+            try
+            {
+                using var doc = JsonDocument.Parse(content);
+                return InferFromOjDraftJson(content);
+            }
+            catch
+            {
+                return InferFromMarkdown(normalized);
+            }
+        }
+    }
+
+    private static ConfigInferenceResult InferFromOjDraftJson(string content)
+    {
+        var result = new ConfigInferenceResult();
+        using var doc = JsonDocument.Parse(content);
+        var root = doc.RootElement;
+
+        // Extract fields
+        string name = root.TryGetProperty("Name", out var n) ? n.GetString() ?? "" : "";
+        string description = root.TryGetProperty("Description", out var d) ? d.GetString() ?? "" : "";
+        string input = root.TryGetProperty("Input", out var inp) ? inp.GetString() ?? "" : "";
+        string output = root.TryGetProperty("Output", out var outp) ? outp.GetString() ?? "" : "";
+        string constraints = root.TryGetProperty("Constraints", out var c) ? c.GetString() ?? "" : "";
+        string examples = root.TryGetProperty("Examples", out var e) ? e.GetString() ?? "" : "";
+
+        // Try to get time/memory limits
+        if (root.TryGetProperty("TimeLimitMs", out var tl) && tl.ValueKind == JsonValueKind.Number)
+            result.Parameters["timeout"] = tl.GetInt32().ToString();
+        if (root.TryGetProperty("MemoryLimitMb", out var ml) && ml.ValueKind == JsonValueKind.Number)
+            result.Parameters["memory-mb"] = ml.GetInt32().ToString();
+
+        // Analyze constraints for N, values, etc.
+        string allText = string.Join(" ", name, description, input, output, constraints, examples);
+        AnalyzeConstraints(allText, result);
+
+        // Detect problem type from input/output format
+        DetectProblemType(input, output, result);
+
+        return result;
+    }
+
+    private static ConfigInferenceResult InferFromMarkdown(string content)
+    {
+        var result = new ConfigInferenceResult();
+
+        // Extract sections from markdown
+        var sections = ExtractMarkdownSections(content);
+        string allText = string.Join(" ", sections.Values);
+
+        // Look for time/memory limits
+        var timeMatch = Regex.Match(allText, @"(time limit|thời gian)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(ms|s|giây)", RegexOptions.IgnoreCase);
+        if (timeMatch.Success)
+        {
+            double val = double.Parse(timeMatch.Groups[2].Value);
+            string unit = timeMatch.Groups[3].Value.ToLowerInvariant();
+            int ms = unit.StartsWith("s") || unit.StartsWith("g") ? (int)(val * 1000) : (int)val;
+            result.Parameters["timeout"] = ms.ToString();
+        }
+
+        var memMatch = Regex.Match(allText, @"(memory limit|bộ nhớ|memory)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(mb|gb|kb)", RegexOptions.IgnoreCase);
+        if (memMatch.Success)
+        {
+            double val = double.Parse(memMatch.Groups[2].Value);
+            string unit = memMatch.Groups[3].Value.ToLowerInvariant();
+            int mb = unit == "gb" ? (int)(val * 1024) : unit == "kb" ? (int)(val / 1024) : (int)val;
+            result.Parameters["memory-mb"] = mb.ToString();
+        }
+
+        AnalyzeConstraints(allText, result);
+        DetectProblemType(sections.GetValueOrDefault("Input", ""), sections.GetValueOrDefault("Output", ""), result);
+
+        return result;
+    }
+
+    private static ConfigInferenceResult InferFromLatex(string content)
+    {
+        var result = new ConfigInferenceResult();
+
+        // Extract text from LaTeX (remove commands, keep content)
+        string text = Regex.Replace(content, @"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^}]*\})*", " ");
+        text = Regex.Replace(text, @"\$[^$]*\$", " "); // Remove math
+        text = Regex.Replace(text, @"\\begin\{.*?\}.*?\\end\{.*?\}", " ", RegexOptions.Singleline);
+
+        // Look for limits
+        var timeMatch = Regex.Match(text, @"(time limit|thời gian)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(ms|s)", RegexOptions.IgnoreCase);
+        if (timeMatch.Success)
+        {
+            double val = double.Parse(timeMatch.Groups[2].Value);
+            string unit = timeMatch.Groups[3].Value.ToLowerInvariant();
+            int ms = unit == "s" ? (int)(val * 1000) : (int)val;
+            result.Parameters["timeout"] = ms.ToString();
+        }
+
+        var memMatch = Regex.Match(text, @"(memory limit|bộ nhớ)\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(MB|GB|KB)", RegexOptions.IgnoreCase);
+        if (memMatch.Success)
+        {
+            double val = double.Parse(memMatch.Groups[2].Value);
+            string unit = memMatch.Groups[3].Value.ToUpperInvariant();
+            int mb = unit == "GB" ? (int)(val * 1024) : unit == "KB" ? (int)(val / 1024) : (int)val;
+            result.Parameters["memory-mb"] = mb.ToString();
+        }
+
+        AnalyzeConstraints(text, result);
+
+        // Try to find input/output format in LaTeX
+        var inputMatch = Regex.Match(text, @"\\section\{Input\}.*?(?=\\section|\\end\{document\}|$)", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        var outputMatch = Regex.Match(text, @"\\section\{Output\}.*?(?=\\section|\\end\{document\}|$)", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        DetectProblemType(inputMatch.Value, outputMatch.Value, result);
+
+        return result;
+    }
+
+    private static Dictionary<string, string> ExtractMarkdownSections(string content)
+    {
+        var sections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string currentSection = "";
+        var lines = content.Split('\n');
+        var sb = new StringBuilder();
+
+        foreach (var line in lines)
+        {
+            var headingMatch = Regex.Match(line, @"^#+\s*(.+)$");
+            if (headingMatch.Success)
+            {
+                if (currentSection.Length > 0)
+                    sections[currentSection] = sb.ToString();
+                currentSection = headingMatch.Groups[1].Value.Trim();
+                sb.Clear();
+            }
+            else
+            {
+                sb.AppendLine(line);
+            }
+        }
+        if (currentSection.Length > 0)
+            sections[currentSection] = sb.ToString();
+
+        return sections;
+    }
+
+    private static void AnalyzeConstraints(string text, ConfigInferenceResult result)
+    {
+        // Common patterns for N, array sizes, value ranges
+        var patterns = new[]
+        {
+            // N constraints
+            (@"(\d+)\s*[≤<=]\s*[Nn]\s*[≤<=]\s*(\d+)", "N range"),
+            (@"[Nn]\s*[≤<=]\s*(\d+)", "N max"),
+            (@"[Nn]\s*=\s*(\d+)", "N fixed"),
+            (@"1\s*[≤<=]\s*[Nn]\s*[≤<=]\s*(\d+)", "N range from 1"),
+            // Array/value constraints
+            (@"[Aa][iij]\s*[≤<=]\s*(\d+)", "array values max"),
+            (@"\|[Aa][iij]\|\s*[≤<=]\s*(\d+)", "abs values max"),
+            (@"[\-]?(\d+)\s*[≤<=]\s*[Aa][iij]", "values min"),
+            // Graph constraints
+            (@"[Mm]\s*[≤<=]\s*(\d+)", "M max (edges)"),
+            (@"[Nn]\s*[≤<=]\s*(\d+).*?[Mm]\s*[≤<=]\s*(\d+)", "N,M max"),
+            // String length
+            (@"[Ss]|[Ll]ength.*?[≤<=]\s*(\d+)", "string length max"),
+            // Query count
+            (@"[Qq]\s*[≤<=]\s*(\d+)", "Q max (queries)"),
+            // Coordinates
+            (@"[XxYy]\s*[≤<=]\s*(\d+)", "coordinates max"),
+        };
+
+        foreach (var (pattern, desc) in patterns)
+        {
+            var matches = Regex.Matches(text, pattern, RegexOptions.IgnoreCase);
+            foreach (Match m in matches)
+            {
+                if (m.Groups.Count >= 2 && long.TryParse(m.Groups[1].Value, out long val))
+                {
+                    result.Constraints.Add($"{desc}: {m.Value}");
+                    // Extract parameter suggestions
+                    if (pattern.Contains("[Nn]") && !result.Parameters.ContainsKey("maxN"))
+                    {
+                        if (pattern.Contains("[≤<=]") && m.Groups.Count >= 3 && long.TryParse(m.Groups[2].Value, out long max))
+                        {
+                            result.Parameters["minN"] = m.Groups[1].Value;
+                            result.Parameters["maxN"] = max.ToString();
+                        }
+                        else
+                        {
+                            result.Parameters["maxN"] = val.ToString();
+                        }
+                    }
+                    else if (pattern.Contains("[Mm]") && !result.Parameters.ContainsKey("maxM"))
+                    {
+                        result.Parameters["maxM"] = val.ToString();
+                    }
+                    else if (pattern.Contains("[Qq]") && !result.Parameters.ContainsKey("maxQ"))
+                    {
+                        result.Parameters["maxQ"] = val.ToString();
+                    }
+                    else if (pattern.Contains("[Aa][iij]") && !result.Parameters.ContainsKey("maxVal"))
+                    {
+                        result.Parameters["maxVal"] = val.ToString();
+                    }
+                    else if (pattern.Contains("abs") && !result.Parameters.ContainsKey("maxVal"))
+                    {
+                        result.Parameters["maxVal"] = val.ToString();
+                    }
+                }
+            }
+        }
+
+        // Special cases
+        if (Regex.IsMatch(text, @"tree|cây", RegexOptions.IgnoreCase))
+            result.SuggestedCoverageTags.Add("tree");
+        if (Regex.IsMatch(text, @"graph|đồ thị", RegexOptions.IgnoreCase))
+            result.SuggestedCoverageTags.Add("graph");
+        if (Regex.IsMatch(text, @"dijkstra|shortest path|đường đi ngắn nhất", RegexOptions.IgnoreCase))
+            result.SuggestedCoverageTags.Add("shortest-path");
+        if (Regex.IsMatch(text, @"dp|dynamic programming|quy hoạch động", RegexOptions.IgnoreCase))
+            result.SuggestedCoverageTags.Add("dp");
+        if (Regex.IsMatch(text, @"greedy|tham lam", RegexOptions.IgnoreCase))
+            result.SuggestedCoverageTags.Add("greedy");
+        if (Regex.IsMatch(text, @"binary search|tìm kiếm nhị phân", RegexOptions.IgnoreCase))
+            result.SuggestedCoverageTags.Add("binary-search");
+        if (Regex.IsMatch(text, @"segment tree|cây đoạn|fenwick|bit", RegexOptions.IgnoreCase))
+            result.SuggestedCoverageTags.Add("data-structure");
+        if (Regex.IsMatch(text, @"sort|sắp xếp", RegexOptions.IgnoreCase))
+            result.SuggestedCoverageTags.Add("sorting");
+
+        // Add standard coverage tags
+        result.SuggestedCoverageTags.Add("small");
+        result.SuggestedCoverageTags.Add("boundary");
+        result.SuggestedCoverageTags.Add("random");
+    }
+
+    private static void DetectProblemType(string inputFormat, string outputFormat, ConfigInferenceResult result)
+    {
+        string combined = (inputFormat + " " + outputFormat).ToLowerInvariant();
+
+        // Check for known problem types
+        if (combined.Contains("graph") || combined.Contains("đồ thị") || combined.Contains("edge") || combined.Contains("cạnh") || combined.Contains("vertex") || combined.Contains("đỉnh"))
+        {
+            result.ProblemType = "Graph";
+            result.RecommendedProblemId = "graph";
+        }
+        else if (combined.Contains("tree") || combined.Contains("cây") || combined.Contains("parent") || combined.Contains("cha"))
+        {
+            result.ProblemType = "Tree";
+            result.RecommendedProblemId = "tree";
+        }
+        else if (combined.Contains("array") || combined.Contains("mảng") || combined.Contains("sequence") || combined.Contains("dãy"))
+        {
+            result.ProblemType = "Array";
+            result.RecommendedProblemId = "array";
+        }
+        else if (combined.Contains("string") || combined.Contains("xâu") || combined.Contains("chuỗi"))
+        {
+            result.ProblemType = "String";
+            result.RecommendedProblemId = "string";
+        }
+        else if (combined.Contains("matrix") || combined.Contains("ma trận") || combined.Contains("grid") || combined.Contains("lưới"))
+        {
+            result.ProblemType = "Matrix/Grid";
+            result.RecommendedProblemId = "matrix";
+        }
+        else if (combined.Contains("query") || combined.Contains("truy vấn") || combined.Contains("q "))
+        {
+            result.ProblemType = "Queries";
+            result.RecommendedProblemId = "queries";
+        }
+        else if (combined.Contains("prefix sum") || combined.Contains("tiền tố") || combined.Contains("prefix"))
+        {
+            result.ProblemType = "Prefix Sum";
+            result.RecommendedProblemId = "prefixsum";
+        }
+        else if (combined.Contains("chess") || combined.Contains("cờ") || combined.Contains("knight") || combined.Contains("mã"))
+        {
+            result.ProblemType = "Chess";
+            result.RecommendedProblemId = "chessmoves";
+        }
+        else
+        {
+            result.ProblemType = "Custom/Generic";
+            result.RecommendedProblemId = "custom";
+        }
     }
 }

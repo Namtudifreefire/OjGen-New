@@ -8,18 +8,21 @@ public sealed class StressTestResult
 {
     public string ConfigName { get; set; } = "";
     public Dictionary<string, long> ConfigValues { get; set; } = new();
-    public int TestCount { get; set; }
+    public Dictionary<string, string> ConfigTextValues { get; set; } = new();
+    public int TestCount { get; set; } // Requested test count
+    public int ActualTestsRun { get; set; } // Actually executed tests (valid inputs)
     public int OkCount { get; set; }
     public int TleCount { get; set; }
     public int MleCount { get; set; }
     public int ReCount { get; set; }
     public int WaCount { get; set; }
+    public int RefErrorCount { get; set; } // Reference solution errors
     public long MaxTimeMs { get; set; }
     public long MedianTimeMs { get; set; }
     public long P95TimeMs { get; set; }
     public long PeakMemoryBytes { get; set; }
-    public string Status => WaCount > 0 ? "WA" : TleCount > 0 ? "TLE" : MleCount > 0 ? "MLE" : ReCount > 0 ? "RE" : "OK";
-    public double PassRate => TestCount > 0 ? (double)OkCount / TestCount * 100 : 0;
+    public string Status => WaCount > 0 ? "WA" : TleCount > 0 ? "TLE" : MleCount > 0 ? "MLE" : ReCount > 0 ? "RE" : RefErrorCount > 0 ? "REF_ERR" : "OK";
+    public double PassRate => ActualTestsRun > 0 ? (double)OkCount / ActualTestsRun * 100 : 0;
 }
 
 /// <summary>Cấu hình cho stress test tham số.</summary>
@@ -35,7 +38,6 @@ public sealed class StressTestSpec
     public string? WorkingDirectory { get; set; }
     public bool IgnoreWhitespace { get; set; } = true;
     public ulong? BaseSeed { get; set; } = null; // null = random each config
-    public int MaxParallel { get; set; } = 1; // Future: parallel execution
 }
 
 /// <summary>Khoảng giá trị cho một tham số.</summary>
@@ -45,7 +47,8 @@ public sealed class ParameterRange
     public long Min { get; set; }
     public long Max { get; set; }
     public long Step { get; set; } = 1;
-    public List<long>? Values { get; set; } // Explicit values instead of range
+    public List<long>? Values { get; set; } // Explicit values instead of range (for int/bool)
+    public List<string>? TextValues { get; set; } // Explicit text values instead of range (for text params)
 }
 
 /// <summary>Báo cáo stress test tổng thể.</summary>
@@ -68,15 +71,17 @@ public sealed class StressTestReport
         sb.AppendLine("");
 
         // Summary table
-        sb.AppendLine("CẤU HÌNH                    | TEST | OK  | TLE | MLE | RE  | WA  | PASS% | MAX(ms) | MED(ms) | P95(ms) | MEM(MB)");
-        sb.AppendLine(new string('-', 110));
+        sb.AppendLine("CẤU HÌNH                    | TEST | OK  | TLE | MLE | RE  | WA  | REF_E | PASS% | MAX(ms) | MED(ms) | P95(ms) | MEM(MB)");
+        sb.AppendLine(new string('-', 114));
 
         foreach (var r in Results)
         {
-            var configStr = string.Join(", ", r.ConfigValues.Select(kv => $"{kv.Key}={kv.Value}"));
+            var intParts = r.ConfigValues.Select(kv => $"{kv.Key}={kv.Value}");
+            var textParts = r.ConfigTextValues.Select(kv => $"{kv.Key}={kv.Value}");
+            var configStr = string.Join(", ", intParts.Concat(textParts));
             if (configStr.Length > 26) configStr = configStr[..23] + "...";
 
-            sb.AppendLine($"{configStr,-26} | {r.TestCount,4} | {r.OkCount,3} | {r.TleCount,3} | {r.MleCount,3} | {r.ReCount,3} | {r.WaCount,3} | {r.PassRate,5:F1} | {r.MaxTimeMs,7} | {r.MedianTimeMs,7} | {r.P95TimeMs,7} | {r.PeakMemoryBytes / (1024*1024),7}");
+            sb.AppendLine($"{configStr,-26} | {r.TestCount,4} | {r.OkCount,3} | {r.TleCount,3} | {r.MleCount,3} | {r.ReCount,3} | {r.WaCount,3} | {r.RefErrorCount,3} | {r.PassRate,5:F1} | {r.MaxTimeMs,7} | {r.MedianTimeMs,7} | {r.P95TimeMs,7} | {r.PeakMemoryBytes / (1024*1024),7}");
         }
 
         // Find boundaries
@@ -90,43 +95,59 @@ public sealed class StressTestReport
     private void AnalyzeBoundaries(StringBuilder sb)
     {
         // Group by each parameter, find transition points
-        var paramNames = Results.SelectMany(r => r.ConfigValues.Keys).Distinct().ToList();
+        var intParamNames = Results.SelectMany(r => r.ConfigValues.Keys).Distinct().ToList();
+        var textParamNames = Results.SelectMany(r => r.ConfigTextValues.Keys).Distinct().ToList();
+        var allParamNames = intParamNames.Concat(textParamNames).Distinct().ToList();
 
-        foreach (var param in paramNames)
+        foreach (var param in allParamNames)
         {
             var paramResults = Results
-                .Where(r => r.ConfigValues.ContainsKey(param))
-                .OrderBy(r => r.ConfigValues[param])
+                .Where(r => r.ConfigValues.ContainsKey(param) || r.ConfigTextValues.ContainsKey(param))
                 .ToList();
 
             if (paramResults.Count < 2) continue;
+
+            // For int params, sort by numeric value; for text params, use lexicographic order
+            bool isInt = intParamNames.Contains(param);
+            if (isInt)
+            {
+                paramResults = paramResults.OrderBy(r => r.ConfigValues[param]).ToList();
+            }
+            else
+            {
+                paramResults = paramResults.OrderBy(r => r.ConfigTextValues[param]).ToList();
+            }
 
             // Find first TLE
             var firstTle = paramResults.FirstOrDefault(r => r.TleCount > 0);
             if (firstTle != null)
             {
-                sb.AppendLine($"  {param}: TLE đầu tiên ở {param} = {firstTle.ConfigValues[param]} (Pass rate: {firstTle.PassRate:F1}%)");
+                var val = isInt ? firstTle.ConfigValues[param].ToString() : firstTle.ConfigTextValues[param];
+                sb.AppendLine($"  {param}: TLE đầu tiên ở {param} = {val} (Pass rate: {firstTle.PassRate:F1}%)");
             }
 
             // Find first MLE
             var firstMle = paramResults.FirstOrDefault(r => r.MleCount > 0);
             if (firstMle != null)
             {
-                sb.AppendLine($"  {param}: MLE đầu tiên ở {param} = {firstMle.ConfigValues[param]}");
+                var val = isInt ? firstMle.ConfigValues[param].ToString() : firstMle.ConfigTextValues[param];
+                sb.AppendLine($"  {param}: MLE đầu tiên ở {param} = {val}");
             }
 
             // Find first WA
             var firstWa = paramResults.FirstOrDefault(r => r.WaCount > 0);
             if (firstWa != null)
             {
-                sb.AppendLine($"  {param}: WA đầu tiên ở {param} = {firstWa.ConfigValues[param]}");
+                var val = isInt ? firstWa.ConfigValues[param].ToString() : firstWa.ConfigTextValues[param];
+                sb.AppendLine($"  {param}: WA đầu tiên ở {param} = {val}");
             }
 
             // Find where pass rate drops below 100%
             var firstFail = paramResults.FirstOrDefault(r => r.PassRate < 100);
             if (firstFail != null && firstFail != firstTle && firstFail != firstMle && firstFail != firstWa)
             {
-                sb.AppendLine($"  {param}: Bắt đầu fail ở {param} = {firstFail.ConfigValues[param]} (Pass: {firstFail.PassRate:F1}%)");
+                var val = isInt ? firstFail.ConfigValues[param].ToString() : firstFail.ConfigTextValues[param];
+                sb.AppendLine($"  {param}: Bắt đầu fail ở {param} = {val} (Pass: {firstFail.PassRate:F1}%)");
             }
         }
     }
@@ -153,6 +174,11 @@ public static class ConfigStressTester
             if (spec.ParameterRanges.Count == 0)
             {
                 report.Error = "Cần ít nhất một ParameterRange";
+                return report;
+            }
+            if (spec.TestsPerConfig <= 0)
+            {
+                report.Error = "TestsPerConfig phải lớn hơn 0";
                 return report;
             }
             if (!File.Exists(spec.SolutionPath))
@@ -238,10 +264,11 @@ public static class ConfigStressTester
 
                 report.Results.Add(result);
                 report.TotalConfigsTested++;
-                report.TotalTestsRun += result.TestCount;
+                report.TotalTestsRun += result.ActualTestsRun;
             }
 
-            report.Ok = true;
+            // Only mark as successful if not cancelled
+            report.Ok = !ct.IsCancellationRequested;
             stopwatch.Stop();
             report.TotalTime = stopwatch.Elapsed;
             log.Line($"Hoàn tất: {report.TotalConfigsTested} cấu hình, {report.TotalTestsRun} test trong {report.TotalTime.TotalSeconds:F1}s");
@@ -274,26 +301,73 @@ public static class ConfigStressTester
     {
         var results = new List<(Config, string)>();
 
-        // Build value lists for each parameter
-        var paramValues = new Dictionary<string, List<long>>();
+        // Build value lists for each parameter - track both int and text values
+        var paramIntValues = new Dictionary<string, List<long>>();
+        var paramTextValues = new Dictionary<string, List<string>>();
         foreach (var range in ranges)
         {
-            var values = new List<long>();
-            if (range.Values != null && range.Values.Count > 0)
+            if (range.TextValues != null && range.TextValues.Count > 0)
             {
-                values.AddRange(range.Values);
+                // Text parameter - validate no conflicting int params
+                if (range.Min != 0 || range.Max != 0 || range.Step != 1 || (range.Values != null && range.Values.Count > 0))
+                {
+                    throw new ArgumentException($"Tham số '{range.Key}': TextValues không được dùng cùng lúc với Min/Max/Step/Values.");
+                }
+                paramTextValues[range.Key] = range.TextValues;
             }
             else
             {
-                for (long v = range.Min; v <= range.Max; v += range.Step)
-                    values.Add(v);
+                // Integer/boolean parameter
+                if (range.Values != null && range.Values.Count > 0)
+                {
+                    if (range.Min != 0 || range.Max != 0 || range.Step != 1)
+                    {
+                        throw new ArgumentException($"Tham số '{range.Key}': Values không được dùng cùng lúc với Min/Max/Step. Chọn một trong hai cách chỉ định.");
+                    }
+                }
+
+                // Validate range parameters
+                if (range.Values == null || range.Values.Count == 0)
+                {
+                    if (range.Step <= 0)
+                        throw new ArgumentException($"Tham số '{range.Key}': Step phải lớn hơn 0.");
+                    if (range.Min > range.Max)
+                        throw new ArgumentException($"Tham số '{range.Key}': Min ({range.Min}) không được lớn hơn Max ({range.Max}).");
+                }
+
+                var values = new List<long>();
+                if (range.Values != null && range.Values.Count > 0)
+                {
+                    values.AddRange(range.Values);
+                }
+                else
+                {
+                    // Check for overflow in loop
+                    long v = range.Min;
+                    while (v <= range.Max)
+                    {
+                        values.Add(v);
+                        // Prevent overflow: if adding step would exceed MaxValue or go past Max, stop
+                        if (range.Step > 0)
+                        {
+                            if (v > long.MaxValue - range.Step) break;
+                            long nextV = v + range.Step;
+                            if (nextV > range.Max || nextV < v) break; // overflow or past max
+                            v = nextV;
+                        }
+                        else
+                        {
+                            break; // Should not happen (validated earlier)
+                        }
+                    }
+                }
+                paramIntValues[range.Key] = values;
             }
-            paramValues[range.Key] = values;
         }
 
-        // Generate all combinations (Cartesian product)
-        var keys = paramValues.Keys.ToArray();
-        var indices = new int[keys.Length];
+        // Generate all combinations (Cartesian product) - combine int and text keys
+        var allKeys = paramIntValues.Keys.Concat(paramTextValues.Keys).ToArray();
+        var indices = new int[allKeys.Length];
         bool done = false;
 
         while (!done)
@@ -301,27 +375,39 @@ public static class ConfigStressTester
             var config = baseConfig.Clone();
             var nameParts = new List<string>();
 
-            for (int i = 0; i < keys.Length; i++)
+            for (int i = 0; i < allKeys.Length; i++)
             {
-                long value = paramValues[keys[i]][indices[i]];
-                config.Set(keys[i], value);
-                nameParts.Add($"{keys[i]}={value}");
+                string key = allKeys[i];
+                if (paramIntValues.ContainsKey(key))
+                {
+                    long value = paramIntValues[key][indices[i]];
+                    config.Set(key, value);
+                    nameParts.Add($"{key}={value}");
+                }
+                else if (paramTextValues.ContainsKey(key))
+                {
+                    string value = paramTextValues[key][indices[i]];
+                    config.SetText(key, value);
+                    nameParts.Add($"{key}={value}");
+                }
             }
 
             // Apply problem-specific adjustments
             foreach (var param in problem.Params)
             {
-                if (paramValues.ContainsKey(param.Key))
+                if (paramIntValues.ContainsKey(param.Key) || paramTextValues.ContainsKey(param.Key))
                     problem.AdjustConfig(config, param.Key);
             }
 
             results.Add((config, string.Join(", ", nameParts)));
 
             // Increment indices
-            for (int i = keys.Length - 1; i >= 0; i--)
+            for (int i = allKeys.Length - 1; i >= 0; i--)
             {
                 indices[i]++;
-                if (indices[i] < paramValues[keys[i]].Count)
+                string key = allKeys[i];
+                int count = paramIntValues.ContainsKey(key) ? paramIntValues[key].Count : paramTextValues[key].Count;
+                if (indices[i] < count)
                     break;
                 if (i == 0)
                 {
@@ -348,11 +434,13 @@ public static class ConfigStressTester
         {
             ConfigName = configName,
             ConfigValues = new Dictionary<string, long>(config.Ints),
+            ConfigTextValues = new Dictionary<string, string>(config.Texts),
             TestCount = testCount
         };
 
         var times = new List<long>();
         var memories = new List<ulong>();
+        int actualTestsRun = 0;
 
         // Use a deterministic seed per config if baseSeed provided
         ulong configSeed = baseSeed ?? (ulong)Environment.TickCount;
@@ -372,6 +460,8 @@ public static class ConfigStressTester
 
             if (!FileManager.WriteFile(inputPath, input, out _))
                 continue;
+
+            actualTestsRun++;
 
             // Run solution
             var run = ProcessRunner.Run(solution.Argv, inputPath, outPath, errPath,
@@ -407,8 +497,9 @@ public static class ConfigStressTester
                         }
                         else
                         {
-                            // Reference failed - count as error
-                            result.ReCount++;
+                            // Reference failed - cannot determine WA, count as reference error
+                            // Do NOT count as candidate RE - this is a separate issue
+                            result.RefErrorCount++;
                         }
                     }
                     else
@@ -421,8 +512,12 @@ public static class ConfigStressTester
                     result.TleCount++;
                     break;
                 case RunStatus.RuntimeError:
-                    // Check if it's a memory limit error
-                    if (limits.MemoryBytes > 0 && run.Message.Contains("Vượt giới hạn bộ nhớ", StringComparison.OrdinalIgnoreCase))
+                    // Check if it's a memory limit error - use more generic detection
+                    if (limits.MemoryBytes > 0 &&
+                        (run.Message.Contains("memory", StringComparison.OrdinalIgnoreCase) ||
+                         run.Message.Contains("bộ nhớ", StringComparison.OrdinalIgnoreCase) ||
+                         run.Message.Contains("out of memory", StringComparison.OrdinalIgnoreCase) ||
+                         run.Message.Contains("allocation failed", StringComparison.OrdinalIgnoreCase)))
                         result.MleCount++;
                     else
                         result.ReCount++;
@@ -437,6 +532,8 @@ public static class ConfigStressTester
             else if (run.Status != RunStatus.Ok)
                 log.Line($"  Test {i+1}: {ProcessRunner.StatusName(run.Status)}");
         }
+
+        result.ActualTestsRun = actualTestsRun;
 
         // Calculate statistics
         if (times.Count > 0)

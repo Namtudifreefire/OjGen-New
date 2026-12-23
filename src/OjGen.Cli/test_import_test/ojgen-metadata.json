@@ -1,0 +1,12 @@
+{
+  "timeLimitMs": 2000,
+  "memoryLimitMb": 256,
+  "validatorId": "custom_validator",
+  "checkerId": "custom_checker",
+  "checkerArgs": "--eps 1e-9",
+  "scorerId": "custom_scorer",
+  "extra": {
+    "author": "Test User",
+    "version": "1.0"
+  }
+}

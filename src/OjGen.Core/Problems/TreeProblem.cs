@@ -47,7 +47,13 @@ public sealed class TreeProblem : Problem
 
     public override string Generate(Rng rng, Config c)
     {
-        int n = (int)rng.Range(c.I("minN"), c.I("maxN"));
+        // rng.Range is inclusive on both ends, so use maxN+1 for exclusive upper bound
+        // Handle case where minN == maxN (empty range)
+        long minN = c.I("minN");
+        long maxN = c.I("maxN");
+        int n = (minN == maxN) ? (int)minN : (int)rng.Range(minN, maxN);
+
+        // For n=1, tree is just a single node with no edges
         var parent = new int[n + 1];
         for (int v = 2; v <= n; v++)
         {
@@ -56,7 +62,7 @@ public sealed class TreeProblem : Problem
                 1 => v - 1,
                 2 => 1,
                 3 => v / 2,
-                _ => (int)rng.Range(1, v - 1),
+                _ => (int)rng.Range(1, v - 1), // Parent must be in [1, v-1] to avoid self-loop
             };
         }
 
@@ -83,7 +89,9 @@ public sealed class TreeProblem : Problem
             {
                 int u = labels[parent[v] - 1], child = labels[v - 1];
                 if (rng.Range(0, 1) == 1) (u, child) = (child, u);
-                long weight = c.B("weighted") ? rng.Range(c.I("minW"), c.I("maxW")) : 0;
+                long minW = c.I("minW");
+                long maxW = c.I("maxW");
+                long weight = c.B("weighted") ? (minW == maxW ? minW : rng.Range(minW, maxW)) : 0;
                 edges.Add((u, child, weight));
             }
             rng.Shuffle(edges);

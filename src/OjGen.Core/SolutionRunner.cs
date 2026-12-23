@@ -91,7 +91,34 @@ public static class SolutionRunner
         Add(settings.NormalizeEol.ToString()); Add(settings.Prefix);
         using var source = File.OpenRead(fullPath);
         sha.AppendData(SHA256.HashData(source));
-        if (string.Equals(Path.GetExtension(fullPath), ".ojrun.json", StringComparison.OrdinalIgnoreCase))
+
+        // For C/C++ single-file solutions, also hash #include "..." headers to invalidate cache when headers change
+        string ext = Path.GetExtension(fullPath).ToLowerInvariant();
+        if (ext == ".c" || ext == ".cpp" || ext == ".cc" || ext == ".cxx" || ext == ".c++" || ext == ".cp" || ext == ".h" || ext == ".hpp")
+        {
+            try
+            {
+                string sourceDir = Path.GetDirectoryName(fullPath)!;
+                string sourceText = File.ReadAllText(fullPath, Encoding.UTF8);
+                var includeRegex = new System.Text.RegularExpressions.Regex(@"#include\s+""([^""]+)""", System.Text.RegularExpressions.RegexOptions.Compiled);
+                var headers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (System.Text.RegularExpressions.Match match in includeRegex.Matches(sourceText))
+                {
+                    string headerPath = Path.GetFullPath(Path.Combine(sourceDir, match.Groups[1].Value));
+                    if (File.Exists(headerPath))
+                        headers.Add(headerPath);
+                }
+                foreach (string header in headers.OrderBy(h => h, StringComparer.OrdinalIgnoreCase))
+                {
+                    Add(header);
+                    using var hs = File.OpenRead(header);
+                    sha.AppendData(SHA256.HashData(hs));
+                }
+            }
+            catch (Exception) { }
+        }
+
+        if (fullPath.EndsWith(".ojrun.json", StringComparison.OrdinalIgnoreCase))
         {
             try
             {
@@ -478,10 +505,11 @@ public static class SolutionRunner
             ".rs" => FindOnPath("rustc"),
             ".go" => FindOnPath("go"),
             ".pas" or ".pp" => FindOnPath("fpc"),
+            ".c" => ResolveCompiler(st.Compiler, log),
             _ => ResolveCompiler(st.Compiler, log),
         };
-        string language = ext switch { ".rs" => "Rust", ".go" => "Go", ".pas" or ".pp" => "Pascal", _ => "C" };
-        string compilerName = ext switch { ".rs" => "rustc", ".go" => "Go (go)", ".pas" or ".pp" => "Free Pascal (fpc)", _ => "gcc" };
+        string language = ext switch { ".rs" => "Rust", ".go" => "Go", ".pas" or ".pp" => "Pascal", ".c" => "C", _ => "C++" };
+        string compilerName = ext switch { ".rs" => "rustc", ".go" => "Go (go)", ".pas" or ".pp" => "Free Pascal (fpc)", ".c" => "gcc", _ => "g++" };
         if (compiler == null) { result.Error = $"Không tìm thấy {compilerName} trong PATH để chạy lời giải {language}."; return result; }
         string buildDir = Path.Combine(Path.GetFullPath(workDir), "ojgen-" + language.ToLowerInvariant() + "-" + Guid.NewGuid().ToString("N"));
         try

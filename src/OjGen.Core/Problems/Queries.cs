@@ -78,9 +78,24 @@ public sealed class QueriesProblem : Problem
             else
             {
                 hasRangeQuery = true;
-                long l = rng.Range(1, n);
-                long r = rng.Range(1, n);
-                if (l > r) (l, r) = (r, l);
+                // Generate uniform random range [l, r] where 1 <= l <= r <= n
+                // Total number of valid ranges: n*(n+1)/2
+                // Pick a uniform index and convert to (l, r)
+                long totalRanges = n * (n + 1) / 2;
+                long idx = rng.Range(0, totalRanges - 1);
+                long l = 1, r = 1;
+                long cum = 0;
+                for (long start = 1; start <= n; start++)
+                {
+                    long rangesFromStart = n - start + 1;
+                    if (idx < cum + rangesFromStart)
+                    {
+                        l = start;
+                        r = start + (idx - cum);
+                        break;
+                    }
+                    cum += rangesFromStart;
+                }
                 sb.Append("2 ");
                 Util.AppendLL(sb, l);
                 sb.Append(' ');

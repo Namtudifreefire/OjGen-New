@@ -50,6 +50,10 @@ public static class Generator
             req.Seed, req.Prefix,
             groups = groups.Select(g => new { g.Name, g.TestCount, g.Seed, ints = g.Cfg.Ints.OrderBy(x => x.Key).ToArray(), texts = g.Cfg.Texts.OrderBy(x => x.Key).ToArray() }),
             manual = req.ManualTests.Select(t => new { t.Name, t.Input, ints = t.Cfg.Ints.OrderBy(x => x.Key).ToArray(), texts = t.Cfg.Texts.OrderBy(x => x.Key).ToArray() }),
+            // Include hash of ManualTests input content for proper checkpoint validation
+            manualInputsHash = req.ManualTests.Count > 0
+                ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(req.ManualTests.Select(t => t.Input)))))
+                : ""
         };
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(model);
         return Convert.ToHexString(SHA256.HashData(bytes));
@@ -334,8 +338,12 @@ public static class Generator
         }
         if (File.Exists(path)) { error = $"File {name} đã tồn tại nhưng không có trong checkpoint; không ghi đè."; return false; }
         if (!FileManager.WriteFile(path, expected, out error)) return false;
+
+        // Transactional: add to checkpoint first, then save. If save fails, rollback both.
         checkpoint.InputHashes[name] = hash;
         if (SaveCheckpoint(Path.Combine(req.OutDir, CheckpointFile), checkpoint, out error)) return true;
+
+        // Rollback: delete file and remove from checkpoint
         try { File.Delete(path); } catch (Exception) { }
         checkpoint.InputHashes.Remove(name);
         return false;

@@ -1,0 +1,13 @@
+{
+  "findings": [
+    {
+      "file": "src/OjGen.Core/Problems/PrefixSumProblem.cs",
+      "line": 0,
+      "summary": "File does not exist in the codebase",
+      "short_summary": "File not found",
+      "failure_scenario": "Task requests review of src/OjGen.Core/Problems/PrefixSumProblem.cs but this file has never existed in the repository. The closest existing files are PrefixSumRangeProblem.cs (ID: prefix_sum_range) and TdcPrefixSumProblem.cs (ID: prefix_subsequence_range).",
+      "category": "correctness",
+      "verdict": "CONFIRMED"
+    }
+  ]
+}

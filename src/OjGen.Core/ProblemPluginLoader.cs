@@ -131,6 +131,7 @@ public static class ProblemPluginLoader
                 }
                 var pluginDescriptions = new List<(string Name, int ProblemCount)>();
                 var contributedProblems = new List<Problem>();
+                var extendedPlugins = new List<IOjGenPlugin>();
                 foreach (Type type in pluginTypes)
                 {
                     var plugin = (IOjGenProblemPlugin)Activator.CreateInstance(type)!;
@@ -145,14 +146,21 @@ public static class ProblemPluginLoader
                     contributedProblems.AddRange(problems);
                     pluginDescriptions.Add((plugin.Name, problems.Count));
 
-                    // Load extended interfaces if plugin implements IOjGenPlugin
+                    // Collect extended plugins for later registration (after problems are successfully registered)
                     if (plugin is IOjGenPlugin extendedPlugin)
                     {
-                        LoadExtendedInterfaces(extendedPlugin, messages);
+                        extendedPlugins.Add(extendedPlugin);
                     }
                 }
                 if (!Problems.RegisterMany(contributedProblems, out string? registrationError))
                     throw new InvalidDataException(registrationError ?? "Không đăng ký được dạng bài từ plugin.");
+
+                // Only register extended interfaces after problems are successfully registered
+                foreach (var extendedPlugin in extendedPlugins)
+                {
+                    LoadExtendedInterfaces(extendedPlugin, messages);
+                }
+
                 foreach (var plugin in pluginDescriptions)
                 {
                     messages.Add($"Plugin {plugin.Name}: đã nạp {plugin.ProblemCount} dạng bài.");

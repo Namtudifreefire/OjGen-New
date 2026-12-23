@@ -501,8 +501,15 @@ public static class Job
         result.Status = status;
         result.Cancelled = cancelled;
 
-        try { WriteProvenance(job.OutDir, job, st, seed, g.Inputs, status); }
-        catch (Exception ex) { log.Line("  ! Không ghi được ojgen_provenance.json: " + ex.Message); }
+        try { WriteProvenance(job.OutDir, job, st, seed, g!.Inputs, status); }
+        catch (Exception ex)
+        {
+            string msg = "  ! Không ghi được ojgen_provenance.json: " + ex.Message;
+            log.Line(msg);
+            // Add to warnings if we have access to the report
+            // This is a non-fatal error but should be visible in audit
+            g!.Warnings.Add("Provenance write failed: " + ex.Message);
+        }
 
         var info = new StringBuilder();
         info.Append("ojgen ").Append(Util.Version).Append(" - thông tin bộ test\n");
@@ -565,7 +572,7 @@ public static class Job
                 firstMetricIndex = lastMetricIndex + 1;
             }
         }
-        foreach (var w in g.Warnings) info.Append("Cảnh báo: ").Append(w).Append('\n');
+        foreach (var w in g!.Warnings) info.Append("Cảnh báo: ").Append(w).Append('\n');
         foreach (var w in rep.Warnings) info.Append("Cảnh báo: ").Append(w).Append('\n');
         if (!FileManager.WriteFile(Path.Combine(job.OutDir, FileManager.InfoFile), info.ToString(), out string? infoError))
         {

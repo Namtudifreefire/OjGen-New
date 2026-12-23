@@ -1,0 +1,56 @@
+[
+  {
+    "file": "src/OjGen.Core/Problems/MultiTestProblem.cs",
+    "line": 40,
+    "summary": "Integer division truncation in MaxItems validation allows oversized configs",
+    "short_summary": "MaxItems check uses truncating integer division",
+    "failure_scenario": "Config: maxT=15, maxN=800000. MaxItems=10_000_000. Integer division: 10_000_000 / 800000 = 12. Check: 15 > 12 -> correctly rejects. But: maxT=13, maxN=800000. 10_000_000 / 800000 = 12. Check: 13 > 12 -> rejects. Actual product: 13*800000=10_400_000 > MaxItems. Correct. Edge case: maxT=12, maxN=833334. 10_000_000/833334=12. Check: 12 > 12 false -> accepts. Actual: 12*833334=10_000_008 > MaxItems. Bug: accepts oversized config.",
+    "category": "correctness",
+    "verdict": "CONFIRMED"
+  },
+  {
+    "file": "src/OjGen.Core/Problems/MultiTestProblem.cs",
+    "line": 50,
+    "summary": "Generate ignores ResolveCharset error, crashes on empty charset",
+    "short_summary": "Generate doesn't check ResolveCharset return value",
+    "failure_scenario": "Config with content=1 (strings) and invalid charset (e.g., charset=\"\" or charset=\"invalid\"). ValidateConfig catches this, but if called directly or config mutated, ResolveCharset returns error and empty string. Line 61: charset[(int)rng.Below((ulong)charset.Length)] throws IndexOutOfRangeException because charset.Length == 0.",
+    "category": "correctness",
+    "verdict": "CONFIRMED"
+  },
+  {
+    "file": "src/OjGen.Core/Problems/MultiTestProblem.cs",
+    "line": 84,
+    "summary": "ValidateInput ignores ResolveCharset error, incorrectly rejects all characters",
+    "short_summary": "ValidateInput doesn't check ResolveCharset return value",
+    "failure_scenario": "Config with content=1 and invalid charset. ResolveCharset returns error and empty string. Line 95: charset.IndexOf(ch) < 0 is always true for any character, causing valid input to be rejected with \"ký tự 'x' không thuộc charset.\"",
+    "category": "correctness",
+    "verdict": "CONFIRMED"
+  },
+  {
+    "file": "src/OjGen.Core/Problems/MultiTestProblem.cs",
+    "line": 81,
+    "summary": "Potential integer overflow in line count validation if constraints change",
+    "short_summary": "2 * t + 1 could overflow int if maxT increases",
+    "failure_scenario": "If maxT constraint is increased beyond int.MaxValue/2 (~1 billion), the expression 1 + 2 * t (where t is long) could exceed int.MaxValue, causing lines.Count comparison to behave unexpectedly. Current maxT=10000 makes this theoretical.",
+    "category": "efficiency",
+    "verdict": "PLAUSIBLE"
+  },
+  {
+    "file": "src/OjGen.Core/Problems/MultiTestProblem.cs",
+    "line": 50,
+    "summary": "Redundant ResolveCharset call in Generate (already validated in ValidateConfig)",
+    "short_summary": "Generate re-resolves charset instead of reusing validated result",
+    "failure_scenario": "Not a bug per se, but Generate calls ResolveCharset at line 50 which was already called in ValidateConfig at line 42. Slight inefficiency; also doubles the risk if ValidateConfig is bypassed.",
+    "category": "simplification",
+    "verdict": "CONFIRMED"
+  },
+  {
+    "file": "src/OjGen.Core/Problems/MultiTestProblem.cs",
+    "line": 84,
+    "summary": "Redundant ResolveCharset call in ValidateInput",
+    "short_summary": "ValidateInput re-resolves charset instead of trusting config validation",
+    "failure_scenario": "ValidateInput calls ResolveCharset at line 84 which was already validated in ValidateConfig. If ValidateConfig passed, this always succeeds. Redundant work and error-handling surface.",
+    "category": "simplification",
+    "verdict": "CONFIRMED"
+  }
+]

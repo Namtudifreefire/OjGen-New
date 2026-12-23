@@ -40,6 +40,7 @@
                 <MenuItem x:Name="mnuSolutionMatrix" Header="🧪 So sánh nhiều lời giải trên bộ test…" Click="MnuSolutionMatrix_Click" />
                 <Separator />
                 <MenuItem x:Name="mnuScaffold" Header="🧰 Tạo khung validator/checker…" Click="MnuScaffold_Click" />
+                <MenuItem x:Name="mnuGenExamples" Header="📝 Sinh test case ví dụ cho đề…" Click="MnuGenExamples_Click" />
                 <Separator />
                 <MenuItem x:Name="mnuSelfTest" Header="✅ Kiểm tra nội bộ (selftest)" Click="MnuSelfTest_Click" />
                 <Separator />

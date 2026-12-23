@@ -1,0 +1,1 @@
+{"Name": "Array Sum", "Description": "Given an array of N integers, find the sum of all elements.", "Input": "First line contains N (1 ≤ N ≤ 100000). Second line contains N integers A[i] (|A[i]| ≤ 10^9).", "Output": "Print the sum of all elements.", "Constraints": "1 ≤ N ≤ 100000, |A[i]| ≤ 10^9", "TimeLimitMs": 1000, "MemoryLimitMb": 256}

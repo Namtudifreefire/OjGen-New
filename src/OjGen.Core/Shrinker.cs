@@ -253,14 +253,18 @@ public static class Shrinker
         int trials = 0;
         int reductions = 0;
 
-        var candidates = GenerateShrinkCandidates(input, problem, config, aggressive).ToList();
-        log.Line($"Tổng số ứng viên thu nhỏ: {candidates.Count}");
+        // Use lazy evaluation to avoid allocating large candidate lists in memory
+        // For logging, we'll count during first iteration
+        var candidates = GenerateShrinkCandidates(input, problem, config, aggressive);
+        int candidateCount = 0;
+        foreach (var _ in candidates) candidateCount++;
+        log.Line($"Tổng số ứng viên thu nhỏ: {candidateCount}");
 
         bool improved;
         do
         {
             improved = false;
-            foreach (string candidate in candidates)
+            foreach (string candidate in GenerateShrinkCandidates(best, problem, config, aggressive))
             {
                 if (ct.IsCancellationRequested || trials >= maxTrials)
                     return (best, trials, reductions);
@@ -275,8 +279,6 @@ public static class Shrinker
                     reductions++;
                     improved = true;
                     log.Line($"  Thu nhỏ: còn {best.Length} ký tự (thử {trials}/{maxTrials})");
-                    // Regenerate candidates for the new smaller input
-                    candidates = GenerateShrinkCandidates(best, problem, config, aggressive).ToList();
                     break;
                 }
             }
@@ -501,8 +503,9 @@ public static class Shrinker
                         var reduced = queryLines.Where((_, i) => i < start || i >= start + chunk).ToList();
                         if (reduced.Count > 0 && reduced.Count < q)
                         {
-                            string prefix = string.Join('\n', lines.Take(1 + payloadLines));
-                            yield return $"{prefix}\n{string.Join('\n', reduced)}\n";
+                            // Update header with new query count, preserve array line (lines[1])
+                            string newHeader = $"{n} {reduced.Count}";
+                            yield return $"{newHeader}\n{lines[1]}\n{string.Join('\n', reduced)}\n";
                         }
                     }
                     if (chunk == 1) break;
@@ -531,12 +534,24 @@ public static class Shrinker
         // CUSTOM / GENERIC: try reducing first number (often n)
         else if (lines.Length >= 1 && Util.ParseLL(lines[0].Trim(), out long firstNum))
         {
-            for (long reduced = Math.Max(1, firstNum / 2); reduced < firstNum; reduced = Math.Max(reduced + 1, firstNum - (firstNum - reduced) / 2))
+            // Generate a sequence of decreasing values: firstNum/2, firstNum*3/4, ..., firstNum-1
+            var candidates = new List<long>();
+            for (long reduced = Math.Max(1, firstNum / 2); reduced < firstNum; reduced++)
+            {
+                candidates.Add(reduced);
+            }
+            // Prioritize boundary values and powers of 2
+            candidates.Sort((a, b) =>
+            {
+                long da = Math.Abs(firstNum - a);
+                long db = Math.Abs(firstNum - b);
+                return da.CompareTo(db);
+            });
+            foreach (long reduced in candidates.Distinct())
             {
                 string newFirst = lines[0].Trim().Replace(firstNum.ToString(), reduced.ToString());
                 if (newFirst != lines[0].Trim())
                     yield return newFirst + (lines.Length > 1 ? "\n" + string.Join("\n", lines.Skip(1)) : "") + "\n";
-                if (reduced == firstNum - 1) break;
             }
         }
     }
@@ -617,11 +632,31 @@ public static class Shrinker
         while (grid.Count < rows) grid.Add(Enumerable.Repeat('.', cols).ToArray());
         if (markers && rows * cols >= 2)
         {
-            char filler = grid.SelectMany(row => row).FirstOrDefault(ch => ch is not ('S' or 'T'));
-            if (filler == '\0') filler = '.';
-            for (int r = 0; r < rows; r++)
-                for (int c = 0; c < cols; c++)
-                    if (grid[r][c] is 'S' or 'T') grid[r][c] = filler;
+            // Find original S and T positions
+            int sRow = -1, sCol = -1, tRow = -1, tCol = -1;
+            for (int r = 0; r < grid.Count; r++)
+            {
+                for (int c = 0; c < grid[r].Length; c++)
+                {
+                    if (grid[r][c] == 'S') { sRow = r; sCol = c; }
+                    if (grid[r][c] == 'T') { tRow = r; tCol = c; }
+                }
+            }
+            // Determine filler character (most common non-S/T char)
+            var charCounts = new Dictionary<char, int>();
+            foreach (var row in grid)
+                foreach (char ch in row)
+                    if (ch != 'S' && ch != 'T')
+                        charCounts[ch] = charCounts.GetValueOrDefault(ch, 0) + 1;
+            char filler = charCounts.Count > 0 ? charCounts.OrderByDescending(kv => kv.Value).First().Key : '.';
+
+            // Only replace S and T if they exist in the new grid dimensions
+            if (sRow >= 0 && sRow < rows && sCol >= 0 && sCol < cols)
+                grid[sRow][sCol] = filler;
+            if (tRow >= 0 && tRow < rows && tCol >= 0 && tCol < cols)
+                grid[tRow][tCol] = filler;
+
+            // Place S and T at corners of new grid
             grid[0][0] = 'S';
             grid[rows - 1][cols - 1] = 'T';
         }

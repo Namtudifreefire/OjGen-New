@@ -287,7 +287,7 @@ ojgen --problem graph --density 3 --connected 1 --tests 50 --seed 2026  # đồ 
 
 ## 6. Kiểm thử và trạng thái xác minh
 
-Kết quả xác minh bản 3.1.0:
+Kết quả xác minh bản 3.3.3:
 
 - `tests/run_tests.sh`: 65/65 kiểm tra đầu-cuối đạt.
 - `ojgen --selftest`: 290/290 kiểm tra đạt trên CLI đã publish.
@@ -314,6 +314,15 @@ Kết quả xác minh bản 3.3.3 trên Windows:
 - Event hooks: Được kích hoạt trong pipeline sinh test (`OnBeforeGenerate`, `OnAfterGenerate`) và chạy lời giải (`OnBeforeRunSolution`, `OnAfterRunSolution`).
 
 Để tạo gói phát hành Windows x64 sau khi build và kiểm tra đạt, chạy `scripts/package-release.ps1`. Trên GitHub, workflow **Build and draft release** chạy toàn bộ kiểm tra, tạo ZIP/checksum và mở draft release; workflow không phát hành công khai tự động.
+
+## 7. Về cách tải
+- Cách 1: Tìm release trong repo và tải bản mới nhất về (đuôi .zip)
+- Cách 2: Dùng lệnh winget:
+
+```bash
+winget install --id Namtudifreefire.OjGen -e --source winget
+```
+Lưu ý: Nếu tải bằng cách 2 (Winget) thì bản được tải về chỉ là bản v3.1.0, nếu muốn phiên bản app mới nhất thì dùng cách 1. Khi nào update winget thì sẽ có thông báo.
 
 ## 7. Ghi công và giấy phép
 

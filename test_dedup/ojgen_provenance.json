@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 1,
+  "generatedAtUtc": "2026-11-19T12:35:14.8296917+00:00",
+  "ojgenVersion": "3.3.3",
+  "runtime": ".NET 10.0.15",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "problem": {
+    "id": "array",
+    "title": "M\u1EA3ng m\u1ED9t chi\u1EC1u / ho\u00E1n v\u1ECB",
+    "type": "OjGen.Core.ArrayProblem",
+    "assemblyVersion": "3.3.3.0"
+  },
+  "problemName": "",
+  "problemCode": "",
+  "seed": "123",
+  "testCount": 10,
+  "generatedTestCount": 10,
+  "status": "InputOnly",
+  "generatorConfiguration": {
+    "ints": {
+      "mode": 0,
+      "minN": 1,
+      "maxN": 10,
+      "minVal": 1,
+      "maxVal": 100,
+      "distinct": 0,
+      "sorted": 0
+    },
+    "texts": {}
+  },
+  "groups": [
+    {
+      "Name": "T\u1EA5t c\u1EA3",
+      "TestCount": 10,
+      "Seed": null,
+      "CoverageTags": [],
+      "Points": 0,
+      "DependsOn": [],
+      "ints": {
+        "mode": 0,
+        "minN": 1,
+        "maxN": 10,
+        "minVal": 1,
+        "maxVal": 100,
+        "distinct": 0,
+        "sorted": 0
+      },
+      "texts": {}
+    }
+  ],
+  "requiredCoverageTags": [],
+  "manualTests": [],
+  "solution": null,
+  "runner": {
+    "Compiler": "g\u002B\u002B",
+    "EffectiveFlags": "-O2 -std=c\u002B\u002B17 -static -Wl,--stack=268435456",
+    "PythonCommand": "",
+    "TimeoutMs": 2000,
+    "CompileTimeoutSec": 120,
+    "MaxOutputMB": 64,
+    "MemoryMB": 0,
+    "NormalizeEol": true,
+    "Prefix": "test"
+  },
+  "tests": [
+    {
+      "name": "test01",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test01.inp",
+        "bytes": 16,
+        "sha256": "099fd8223dcff57f354a0972df4c0819636448ecb8f4a1ff028f289bc016bba4"
+      },
+      "output": null
+    },
+    {
+      "name": "test02",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test02.inp",
+        "bytes": 28,
+        "sha256": "61ac3f643d91d9ba681e7135fa1fbe38b832532c348ec376dbe1c6a09f1d78f6"
+      },
+      "output": null
+    },
+    {
+      "name": "test03",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test03.inp",
+        "bytes": 5,
+        "sha256": "d69559c5499d98d2d054fd025cd6285113661b8a6342181b2a741cda62602013"
+      },
+      "output": null
+    },
+    {
+      "name": "test04",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test04.inp",
+        "bytes": 22,
+        "sha256": "482642dc9e5b4dbf53e97bdba6adb3e2ac90e791e4dbd25a9c83692ecccc8fa8"
+      },
+      "output": null
+    },
+    {
+      "name": "test05",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test05.inp",
+        "bytes": 14,
+        "sha256": "470e08fe3efcb8d84bfbe4661a2a7d2dc43a78a75560243f4fd5173c86e5656e"
+      },
+      "output": null
+    },
+    {
+      "name": "test06",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test06.inp",
+        "bytes": 28,
+        "sha256": "f90738fb202582416d30bdc410ba0dda999c1422f1d8a7594b183e4d004d912b"
+      },
+      "output": null
+    },
+    {
+      "name": "test07",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test07.inp",
+        "bytes": 8,
+        "sha256": "438816505857aa979369b22b7d8657bcd6256f673bcc45f892c34413d4d8ccbe"
+      },
+      "output": null
+    },
+    {
+      "name": "test08",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test08.inp",
+        "bytes": 11,
+        "sha256": "b90649b2d15c46f005230d2e5190d2d7a793c91e8ede32e822f8c1f22a0127a9"
+      },
+      "output": null
+    },
+    {
+      "name": "test09",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test09.inp",
+        "bytes": 13,
+        "sha256": "33118eb242477379cdf25c7945259f39e8ee0e9bc7bed05952600ac29b0eafb6"
+      },
+      "output": null
+    },
+    {
+      "name": "test10",
+      "group": "T\u1EA5t c\u1EA3",
+      "tags": [],
+      "manualName": null,
+      "input": {
+        "path": "test10.inp",
+        "bytes": 11,
+        "sha256": "2531cfbf07114ae5dbf6c2dbfc01fbe0871954a1801dad9f49447b523b986481"
+      },
+      "output": null
+    }
+  ]
+}

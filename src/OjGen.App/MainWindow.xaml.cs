@@ -925,6 +925,17 @@ public partial class MainWindow : Window
         new ScaffoldWindow(_model.Problem, _model.Effective()) { Owner = this }.ShowDialog();
     }
 
+    private void MnuGenExamples_Click(object sender, RoutedEventArgs e)
+    {
+        if (_running || _reviewing) return;
+        var window = new ExampleGeneratorWindow(_st) { Owner = this };
+        if (_model != null)
+        {
+            window.SetInitialProblem(_model.Problem, _model.Effective());
+        }
+        window.ShowDialog();
+    }
+
     // ============================================================ CHỌN FILE / THƯ MỤC
 
     private void BtnRandomSeed_Click(object sender, RoutedEventArgs e) =>

@@ -1,0 +1,8 @@
+{
+  "time_limit_ms": 1000000,
+  "memory_limit_mb": 512,
+  "validator": "custom_validator",
+  "checker": "custom_checker",
+  "checker_args": "",
+  "scorer": ""
+}

@@ -105,8 +105,19 @@ public sealed class GraphProblem : Problem
         return c.B("directed") && !c.B("dag") ? cross * 2 : cross;
     }
 
-    private static long PercentCeiling(ulong value, ulong percent) =>
-        checked((long)((value * percent + 99) / 100));
+    private static long PercentCeiling(ulong value, ulong percent)
+    {
+        // Prevent overflow in value * percent by checking before multiplication
+        // Max value is MaxEdgesAllowed which is at most n*(n-1)/2 <= 200000*199999/2 < 2e10
+        // percent is at most 75, so value * percent < 1.5e12 which fits in ulong (max 1.8e19)
+        // But use checked arithmetic for safety
+        checked
+        {
+            ulong product = value * percent;
+            ulong result = (product + 99) / 100;
+            return (long)result;
+        }
+    }
 
     private static (long Low, long High) DensityEdges(Config c, long n)
     {

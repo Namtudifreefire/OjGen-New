@@ -206,10 +206,11 @@ public static class ProcessRunner
                 string script = "ulimit -s 262144 2>/dev/null || ulimit -s unlimited 2>/dev/null || ulimit -s \"$(ulimit -H -s)\" 2>/dev/null; ";
                 string runtime = Path.GetFileNameWithoutExtension(argv[0]);
                 bool managedRuntime = runtime.Equals("java", StringComparison.OrdinalIgnoreCase) || runtime.Equals("dotnet", StringComparison.OrdinalIgnoreCase);
-                // ulimit -v includes a managed runtime's reserved address space and makes Java/.NET
-                // fail before user code runs. Keep the portable timeout/output limits for those runtimes.
+                // ulimit -m limits resident set size (RSS/physical memory), which is what users expect.
+                // ulimit -v limits virtual address space and breaks programs with large reservations (JIT, mmap).
+                // Skip for managed runtimes (Java/.NET) since they reserve large address spaces upfront.
                 if (lim.MemoryBytes > 0 && !managedRuntime)
-                    script += "ulimit -v " + Util.LL(lim.MemoryBytes / 1024 + 1) + " 2>/dev/null; ";
+                    script += "ulimit -m " + Util.LL(lim.MemoryBytes / 1024 + 1) + " 2>/dev/null; ";
                 script += "exec \"$@\"";
                 psi.FileName = "/bin/sh";
                 psi.ArgumentList.Add("-c");
@@ -346,11 +347,37 @@ public static class ProcessRunner
             }
             if (!exited)
             {
-                try { p.Kill(entireProcessTree: true); } catch (Exception) { }
+                try
+                {
+                    // entireProcessTree requires .NET 7+; use fallback for older runtimes
+                    if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763) || !OperatingSystem.IsWindows())
+                    {
+                        // .NET 7+ has Kill(entireProcessTree: true)
+                        var killMethod = p.GetType().GetMethod("Kill", new[] { typeof(bool) });
+                        if (killMethod != null)
+                        {
+                            killMethod.Invoke(p, new object[] { true });
+                        }
+                        else
+                        {
+                            p.Kill();
+                        }
+                    }
+                    else
+                    {
+                        p.Kill();
+                    }
+                }
+                catch (Exception) { }
                 try { p.WaitForExit(5000); } catch (Exception) { }
             }
             res.ElapsedMs = sw.ElapsedMilliseconds;
-            try { Task.WaitAll(new[] { pumpIn, pumpOut, pumpErr }, 2000); } catch (Exception) { }
+            // Wait for output pumps to fully drain pipes. The process has exited, so pipes will close
+            // and pumps should finish quickly. Bound the wait by the remaining timeout and cancellation
+            // to avoid blocking indefinitely when the configured timeout is much shorter.
+            long remainingMs = Math.Max(0, lim.TimeoutMs - res.ElapsedMs);
+            int drainTimeoutMs = (int)Math.Min(remainingMs, 5000); // Cap at 5s for safety
+            try { Task.WaitAll(new[] { pumpIn, pumpOut, pumpErr }, drainTimeoutMs, ct); } catch (Exception) { }
 
             // A short-lived solution may exit before the first 100 ms polling interval.
             // Sample the OS-reported peak after exit too, otherwise both the memory report
@@ -397,13 +424,25 @@ public static class ProcessRunner
             }
             else if (OperatingSystem.IsWindows())
             {
+                // On Windows, negative exit codes are NTSTATUS values (0xC0000005, etc.)
+                // Positive codes are regular exit codes. Preserve sign for correct interpretation.
+                int signedCode = code;
                 uint ucode = unchecked((uint)code);
-                res.ExitCode = ucode;
-                if (ucode != 0)
+                res.ExitCode = signedCode;
+                // Only treat as error if it's a non-zero NTSTATUS (high bit set) or non-zero exit code
+                bool isNtStatus = (ucode & 0x80000000) != 0;
+                if (isNtStatus || signedCode != 0)
                 {
                     res.Status = RunStatus.RuntimeError;
                     string t = NtStatusText(ucode);
-                    res.Message = $"Mã thoát {Util.LL(ucode)} (0x{ucode:X8})" + (t.Length == 0 ? "" : ": " + t);
+                    if (isNtStatus)
+                    {
+                        res.Message = $"Mã trạng thái NT 0x{ucode:X8}" + (t.Length == 0 ? "" : ": " + t);
+                    }
+                    else
+                    {
+                        res.Message = $"Mã thoát {signedCode}" + (t.Length == 0 ? "" : ": " + t);
+                    }
                     if (lim.MemoryBytes > 0 && (ucode == 0xC0000017 || ucode == 0xC0000005 || ucode == 3))
                         res.Message += $". Có thể đã vượt giới hạn bộ nhớ {Util.FmtBytes(lim.MemoryBytes)}.";
                 }
