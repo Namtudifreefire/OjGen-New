@@ -324,7 +324,7 @@ winget install --id Namtudifreefire.OjGen -e --source winget
 ```
 Lưu ý: Nếu tải bằng cách 2 (Winget) thì bản được tải về chỉ là bản v3.1.0, nếu muốn phiên bản app mới nhất thì dùng cách 1. Khi nào update winget thì sẽ có thông báo.
 
-## 7. Ghi công và giấy phép
+## 8. Ghi công và giấy phép
 
 OJGEN 3.3.3 được phát triển dựa trên dự án C++ gốc **[Trinh-tao-contest-Classic-](https://github.com/Namtudifreefire/Trinh-tao-contest-Classic-)**.
 
