@@ -1,22 +1,109 @@
+# .NET build and publish
 **/bin/
 **/obj/
 artifacts/
 publish/
 TestResults/
+output/
+
+# Compiled binaries and debug symbols
+*.exe
+*.pdb
+*.ilk
+*.obj
+*.o
+*.class
+*.dmp
+
+# .NET / NuGet / Coverage
+*.nupkg
+*.snupkg
+*.trx
+*.binlog
+.coverage
+*.coverage
+*.coveragexml
+coverage/
+BenchmarkDotNet.Artifacts/
+.nuget/packages/
+
+# Visual Studio
 .vs/
+*.vsidx
+*.wsuo
 *.suo
 *.user
 *.userosscache
 *.sln.docstates
+*.rsuser
+*.DotSettings.user
+
+# Other IDEs
 .idea/
-output/
+.vscode/*.log
+.vscode/settings.local.json
+
+# OjGen local settings and checkpoints
 ojgen_settings.ini
+.ojgen_checkpoint.json
+.ojgen_output_checkpoint.json
+work/*.exe
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Generated test packages
+/test_*.zip
+/test_*/
+/src/OjGen.Cli/test_*.zip
+/src/OjGen.Cli/test_*/
+
+# CLI temporary output
+/src/OjGen.Cli/err.txt
+/src/OjGen.Cli/out.txt
+/src/OjGen.Cli/output.txt
+/src/OjGen.Cli/stdout.txt
+/src/OjGen.Cli/stderr.txt
+
+# AI local configuration
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+.codex/config.local.toml
+.cursor/cache/
+
+# Graphify generated data
+graphify-out/
+
+# Temporary files and logs
 *.log
 *.tmp
 *.temp
-work/*.exe
-.ojgen_checkpoint.json
-.ojgen_output_checkpoint.json
+*.bak
+*.swp
+*.swo
+*~
+.cache/
+.scratch/
+scratch/
+
+# Environment and private credentials
+.env
+.env.*
+!.env.example
+!.env.template
+*.pfx
+*.p12
+*.key
+*.pem
+
+# Operating system files
 .DS_Store
 Thumbs.db
 Desktop.ini
